@@ -139,6 +139,7 @@ class MainActivity : AppCompatActivity() {
         if (result.values.none { it }) {
             Toast.makeText(this, "Allow media access to browse videos and music on this phone.", Toast.LENGTH_LONG).show()
         }
+        maybeAskAllFiles()
         reloadAsync(force = true)
     }
 
@@ -330,6 +331,7 @@ class MainActivity : AppCompatActivity() {
         val missing = missingPermissions()
         reloadAsync(force = true)
         if (missing.isNotEmpty()) permissionLauncher.launch(missing.toTypedArray())
+        else maybeAskAllFiles()
     }
 
     private var reloadQueued = false
@@ -735,7 +737,7 @@ class MainActivity : AppCompatActivity() {
                 }
                 if (query.isNotEmpty()) {
                     // Search across all videos, like the classic players do.
-                    showVideos(list, sortVideos(videos.filter { matches(it) }).take(500), watched, animate)
+                    showVideos(list, sortVideos(videos.filter { matches(it) }), watched, animate)
                     return
                 }
                 val folderList = sortFolders(folders)
@@ -912,7 +914,7 @@ class MainActivity : AppCompatActivity() {
     /** Feed order: portrait videos first, then the rest. */
     /** Reels = vertical (portrait) videos only. */
     private fun reelsFeed(source: List<LocalVideo>): List<LocalVideo> =
-        source.filter { !it.isAudio && !it.isPdf && it.isVertical }.take(500)
+        source.filter { !it.isAudio && !it.isPdf && it.isVertical }
 
     private fun reelsFolders(): List<VideoFolder> = folders.mapNotNull { f ->
         val v = f.videos.filter { it.isVertical && !it.isAudio && !it.isPdf }
@@ -1029,10 +1031,33 @@ class MainActivity : AppCompatActivity() {
         val access = com.shammapps.xama.storage.XamaStorage.canWalkStorage(this)
         findViewById<com.google.android.material.materialswitch.MaterialSwitch>(R.id.scanAllSwitch).isChecked = on && access
         findViewById<TextView>(R.id.scanAllValue).text = when {
-            on && access -> "On · includes hidden folders and Android/media"
+            on && access -> "On · internal storage, SD card and hidden folders"
             on -> "Needs “All files access” – tap to allow"
-            else -> "Off · only media folders"
+            else -> "Off · MediaStore and receive folders only"
         }
+    }
+
+    /** All-files access is what lets Xama walk the SD card and folders MediaStore missed. */
+    private fun maybeAskAllFiles() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return
+        if (com.shammapps.xama.storage.XamaStorage.hasAllFilesAccess()) return
+        if (prefs.getBoolean("asked_all_files_main", false)) return
+        prefs.edit().putBoolean("asked_all_files_main", true).apply()
+        com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+            .setTitle("Show every video on this phone")
+            .setMessage(
+                "To list videos and music in every folder, including the SD card, Xama needs " +
+                    "“All files access”. On the next screen, switch it on for Xama, then come back."
+            )
+            .setPositiveButton("Open settings") { _, _ ->
+                try {
+                    startActivity(Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:$packageName")))
+                } catch (_: Exception) {
+                    try { startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)) } catch (_: Exception) {}
+                }
+            }
+            .setNegativeButton("Not now", null)
+            .show()
     }
 
     private fun toggleScanAll() {
@@ -1047,8 +1072,8 @@ class MainActivity : AppCompatActivity() {
         com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
             .setTitle("Scan all folders")
             .setMessage(
-                "Xama will also look through every folder on this phone, including hidden folders " +
-                    "and Android/media, for videos and music.\n\n" +
+                "Xama will look through every folder on this phone and on the SD card, including " +
+                    "hidden folders and Android/media, for videos and music.\n\n" +
                     "This needs “All files access”. Note: on Android 11 and newer, Android/data " +
                     "is blocked for all apps and can't be scanned."
             )
@@ -1080,7 +1105,7 @@ class MainActivity : AppCompatActivity() {
             })
             return
         }
-        val playlist = context.filter { !it.isAudio && !it.isPdf }.take(500)
+        val playlist = context.filter { !it.isAudio && !it.isPdf }
         startActivity(Intent(this, PlayerActivity::class.java).apply {
             putExtra(EXTRA_VIDEO_ID, video.id)
             putExtra(EXTRA_TITLE, video.title)

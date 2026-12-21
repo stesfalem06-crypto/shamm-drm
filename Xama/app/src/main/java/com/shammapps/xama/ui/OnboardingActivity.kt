@@ -138,7 +138,8 @@ class OnboardingActivity : AppCompatActivity() {
             .setTitle("Allow access to all files")
             .setMessage(
                 "Xama needs “All files access” so it can pick up the videos the shop PC copies " +
-                    "into Download and Android/media, and (optionally) scan every folder on this phone.\n\n" +
+                    "into Download and Android/media, and list every video and song on this phone " +
+                    "and on the SD card.\n\n" +
                     "On the next screen, switch on “Allow access to manage all files” for Xama, then come back."
             )
             .setPositiveButton("Open settings") { _, _ -> openAllFilesSettings() }

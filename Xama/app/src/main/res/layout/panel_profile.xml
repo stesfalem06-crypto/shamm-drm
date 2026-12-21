@@ -181,7 +181,7 @@
                     <TextView style="@style/Text.Body" android:layout_width="match_parent" android:layout_height="wrap_content"
                         android:text="Scan all folders"/>
                     <TextView android:id="@+id/scanAllValue" style="@style/Text.Caption" android:layout_width="match_parent"
-                        android:layout_height="wrap_content" android:text="Off · only media folders"/>
+                        android:layout_height="wrap_content" android:text="On · internal storage, SD card and hidden folders"/>
                 </LinearLayout>
                 <com.google.android.material.materialswitch.MaterialSwitch android:id="@+id/scanAllSwitch"
                     android:layout_width="wrap_content" android:layout_height="wrap_content"

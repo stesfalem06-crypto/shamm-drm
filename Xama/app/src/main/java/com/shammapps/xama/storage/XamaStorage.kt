@@ -6,6 +6,7 @@ import android.content.pm.PackageManager
 import android.media.MediaScannerConnection
 import android.os.Build
 import android.os.Environment
+import android.os.storage.StorageManager
 import androidx.core.content.ContextCompat
 import com.google.gson.GsonBuilder
 import com.shammapps.xama.BuildConfig
@@ -28,6 +29,53 @@ object XamaStorage {
 
     fun root(): File = Environment.getExternalStorageDirectory()
 
+    /**
+     * Every mounted shared-storage volume: internal / emulated primary, SD card,
+     * and USB OTG when present. The old scanner only ever walked [root], so
+     * movies sitting on the Galaxy A71's SD card never appeared unless MediaStore
+     * happened to index them.
+     */
+    fun storageRoots(context: Context): List<File> {
+        val out = LinkedHashMap<String, File>()
+        fun add(file: File?) {
+            if (file == null) return
+            val canon = try { file.canonicalFile } catch (_: Exception) { file }
+            val key = canon.absolutePath
+            if (key.isBlank()) return
+            out.putIfAbsent(key, canon)
+        }
+        add(root())
+        fun addFromAppDir(dir: File?) {
+            val path = dir?.absolutePath ?: return
+            LibraryPaths.volumeRootFromAppDir(path)?.let { add(File(it)) }
+        }
+        try {
+            context.getExternalFilesDirs(null)?.forEach { addFromAppDir(it) }
+        } catch (_: Exception) {}
+        try {
+            @Suppress("DEPRECATION")
+            context.externalMediaDirs?.forEach { addFromAppDir(it) }
+        } catch (_: Exception) {}
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            try {
+                val sm = context.getSystemService(StorageManager::class.java)
+                sm?.storageVolumes?.forEach { vol ->
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                        add(vol.directory)
+                    }
+                }
+            } catch (_: Exception) {}
+        }
+        try {
+            File("/storage").listFiles()?.forEach { child ->
+                val name = child.name
+                if (name == "self" || name == "emulated" || name.startsWith(".")) return@forEach
+                if (child.isDirectory) add(child)
+            }
+        } catch (_: Exception) {}
+        return out.values.filter { it.exists() || it.absolutePath == root().absolutePath }
+    }
+
     /** Android/media/com.shammapps.xama (writable by the app without any permission). */
     fun mediaDir(context: Context): File {
         @Suppress("DEPRECATION")
@@ -49,6 +97,31 @@ object XamaStorage {
         File(publicDir(Environment.DIRECTORY_DOWNLOADS), "Xama"),
     )
 
+    /** Shop-drop folders on every volume, including the SD card. */
+    fun plainDirs(context: Context): List<File> {
+        val dirs = LinkedHashMap<String, File>()
+        fun add(f: File) { dirs.putIfAbsent(f.absolutePath, f) }
+        plainDirs().forEach { add(it) }
+        for (root in storageRoots(context)) {
+            add(File(root, "Movies/Xama"))
+            add(File(root, "Music/Xama"))
+            add(File(root, "Download/Xama"))
+        }
+        return dirs.values.toList()
+    }
+
+    /** Extra protected-package drop folders (primary + SD card Download/XamaIncoming). */
+    fun incomingDropDirs(context: Context): List<File> {
+        val dirs = LinkedHashMap<String, File>()
+        fun add(f: File) { dirs.putIfAbsent(f.absolutePath, f) }
+        for (root in storageRoots(context)) {
+            add(File(root, "Download/XamaIncoming"))
+        }
+        add(File("/sdcard/Download/XamaIncoming"))
+        add(File("/storage/emulated/0/Download/XamaIncoming"))
+        return dirs.values.toList()
+    }
+
     fun hasAllFilesAccess(): Boolean =
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) Environment.isExternalStorageManager() else true
 
@@ -62,7 +135,7 @@ object XamaStorage {
         else hasLegacyRead(context)
 
     fun scanAllEnabled(context: Context): Boolean =
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_SCAN_ALL, false)
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_SCAN_ALL, true)
 
     fun setScanAll(context: Context, value: Boolean) =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY_SCAN_ALL, value).apply()

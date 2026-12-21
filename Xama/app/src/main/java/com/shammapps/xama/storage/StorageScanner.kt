@@ -62,7 +62,7 @@ class StorageScanner(private val context: Context) {
         )
 
         /** Never descend into these (huge, no user media). */
-        private val SKIP_DIRS = setOf(".thumbnails", ".Trash", "Android/obb", ".cache", "cache", "LOST.DIR")
+        private val SKIP_DIRS = setOf(".thumbnails", ".Trash", "LOST.DIR")
 
         fun labelFor(path: String, dirName: String): String {
             val p = path.lowercase()
@@ -111,14 +111,13 @@ class StorageScanner(private val context: Context) {
     fun walk(
         roots: List<File>,
         accept: (String) -> Boolean,
-        maxFiles: Int = 50_000,
-        maxDepth: Int = 16,
+        maxFiles: Int = 200_000,
+        maxDepth: Int = 32,
     ): List<Found> = synchronized(lock) {
         val cache = loadCache()
         val fresh = HashMap<String, DirEntry>(cache.size.coerceAtLeast(256))
         val out = ArrayList<Found>()
         val visited = HashSet<String>()
-        val rootPath = XamaStorage.root().absolutePath
         val queue = ArrayDeque<Pair<File, Int>>()
         roots.forEach { queue.addLast(it to 0) }
         var changed = false
@@ -127,10 +126,9 @@ class StorageScanner(private val context: Context) {
             val (dir, depth) = queue.removeFirst()
             val path = dir.absolutePath
             if (!visited.add(path)) continue
-            val rel = path.removePrefix(rootPath).trimStart('/')
-            if (dir.name in SKIP_DIRS || rel in SKIP_DIRS) continue
+            if (LibraryPaths.shouldSkipDir(path, dir.name) || dir.name in SKIP_DIRS) continue
+            if (!dir.exists()) continue
             val mtime = dir.lastModified()
-            if (mtime == 0L) continue // missing / unreadable
             var entry = cache[path]
             if (entry == null || entry.mtime != mtime) {
                 val children = try { dir.listFiles() } catch (_: Exception) { null } ?: continue
@@ -162,7 +160,7 @@ class StorageScanner(private val context: Context) {
     }
 
     fun receiveRoots(): List<File> {
-        val root = XamaStorage.root()
-        return RECEIVE_FOLDERS.map { File(root, it) }
+        val volumes = XamaStorage.storageRoots(context).ifEmpty { listOf(XamaStorage.root()) }
+        return volumes.flatMap { root -> RECEIVE_FOLDERS.map { File(root, it) } }
     }
 }
