@@ -125,6 +125,12 @@ public partial class MainWindow : Window
         catch (Exception ex) { MessageBox.Show(this, ex.Message, "Xama Master"); }
     }
 
+    private void OpenFeedback_Click(object sender, RoutedEventArgs e)
+    {
+        try { Views.FeedbackWindow.Show(this); }
+        catch (Exception ex) { MessageBox.Show(this, ex.Message, "Xama Master"); }
+    }
+
     private void OpenSettlement_Click(object sender, RoutedEventArgs e)
     {
         var window = new SettlementWindow { Owner = this };

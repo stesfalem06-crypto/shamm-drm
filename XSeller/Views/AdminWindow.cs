@@ -20,6 +20,7 @@ public static class AdminWindow
         tabs.Items.Add(new TabItem { Header = "Backups", Content = BackupsTab() });
         tabs.Items.Add(new TabItem { Header = "Employees", Content = Employees(win, changed) });
         tabs.Items.Add(new TabItem { Header = "Prices", Content = PricesTab(win) });
+        tabs.Items.Add(new TabItem { Header = "Ratings", Content = FeedbackTab(win, ledger, shopName) });
         win.ShowDialog();
     }
 
@@ -241,6 +242,41 @@ public static class AdminWindow
             summary, startup, grid,
             Ui.Row(Ui.Button("Refresh", (_, _) => Reload()),
                    Ui.Button("Back up now", (_, _) => { BackupService.Run(); Reload(); }))));
+    }
+
+    private static UIElement FeedbackTab(Window win, LedgerDatabase ledger, string shopName)
+    {
+        var store = new FeedbackStore(ledger.DbPath);
+        var summary = Ui.Text("", 14, true);
+        var ratings = Ui.Table(("Movie", "Title"), ("Rating", "Rating"), ("Phone", "DeviceModel"), ("When", "RatedAtUtc"));
+        var comments = Ui.Table(("Movie", "Title"), ("Comment", "Text"), ("Phone", "DeviceModel"), ("When", "CreatedAtUtc"));
+        ratings.MaxHeight = 220; comments.MaxHeight = 220;
+        void Reload()
+        {
+            var r = store.AllRatings();
+            var c = store.AllComments();
+            ratings.ItemsSource = r;
+            comments.ItemsSource = c;
+            summary.Text = $"{r.Count(x => x.Rating > 0)} rating(s) · {c.Count} comment(s) saved from phones.";
+        }
+        Reload();
+        return Ui.Scroll(Ui.Stack(
+            Ui.Text("Ratings and comments from phones", 16, true),
+            Ui.Text("When a phone is plugged in, X Seller reads xama-feedback.json from the phone and saves it here. " +
+                    "Copy the export to USB and take it to Shamm Master. Hidden database backups include this data.", fg: Ui.Muted),
+            summary, ratings, comments,
+            Ui.Row(
+                Ui.Button("Refresh", (_, _) => Reload()),
+                Ui.Button("Export for Shamm Master…", (_, _) =>
+                {
+                    try
+                    {
+                        var json = FeedbackFormat.ToJson(store.BuildExport(shopName, Session.ShopId));
+                        ClosingWindow.SaveBytes(win, $"xseller-feedback-{DateTime.UtcNow:yyyyMMdd-HHmmss}.json",
+                            "Feedback export (*.json)|*.json", System.Text.Encoding.UTF8.GetBytes(json));
+                    }
+                    catch (Exception ex) { Ui.Error(win, "Export failed: " + ex.Message); }
+                }))));
     }
 
 public static string? Prompt(Window owner, string question, bool secret = false, string initial = "")
