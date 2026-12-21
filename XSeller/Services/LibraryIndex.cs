@@ -9,7 +9,7 @@ namespace XSeller.Services;
 public enum SortColumn { Name, Path, Size, Modified, Type }
 
 /// <summary>
-/// Everything-style in-memory index of every file under the configured roots.
+/// Everything-style in-memory index of every file and folder under the configured roots.
 /// <list type="bullet">
 /// <item>Startup: a persisted cache (%DOCUMENTS%\XSeller\index-cache.bin) is loaded
 /// in the background so results appear immediately; a full rescan then runs and
@@ -17,7 +17,8 @@ public enum SortColumn { Name, Path, Size, Modified, Type }
 /// <item>Live: one FileSystemWatcher per root applies incremental add/remove/rename
 /// (no full rescans per change, so whole-drive roots stay cheap).</item>
 /// <item>Search: AND of space-separated tokens, case-insensitive substring over the
-/// lower-cased full path (+ title for protected packages). Runs on a background
+/// item's own file name or folder name (protected packages also match their title).
+/// A parent directory name never matches a child. Runs on a background
 /// thread over a pre-sorted flat array snapshot, in parallel, and honours cancellation
 /// (~15 ms for 500k entries on an 8-core box in a synthetic benchmark).</item>
 /// </list>
@@ -53,7 +54,7 @@ public sealed class LibraryIndex : IDisposable
     public bool ScanEverything { get; set; }
 
     private const int CacheMagic = 0x58534958; // "XISX"
-    private const int CacheVersion = 2;
+    private const int CacheVersion = 3;
     public static string CachePath => Path.Combine(FirstRunBootstrap.DocsRoot, "index-cache.bin");
 
     private ConcurrentDictionary<string, LibraryItem> _items = new(StringComparer.OrdinalIgnoreCase);
@@ -114,6 +115,16 @@ public sealed class LibraryIndex : IDisposable
         return true;
     }
 
+    /// <summary>Register a root and scan it on this thread. Used by tests.</summary>
+    internal bool AddRootSync(string path)
+    {
+        if (!AddRootInternal(path, out var full) || full == null) return false;
+        lock (_scanLock) ScanInto(_items, full);
+        _cacheDirty = 1;
+        MarkChanged();
+        return true;
+    }
+
     private bool AddRootInternal(string path) => AddRootInternal(path, out _);
 
     private bool AddRootInternal(string? path, out string? full)
@@ -154,8 +165,11 @@ public sealed class LibraryIndex : IDisposable
         foreach (var kv in _items)
         {
             var fp = kv.Value.FilePath;
-            if (!fp.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) continue;
-            if (remaining.Any(r => fp.StartsWith(WithSep(r), StringComparison.OrdinalIgnoreCase))) continue;
+            var under = fp.Equals(path, StringComparison.OrdinalIgnoreCase) ||
+                        fp.StartsWith(prefix, StringComparison.OrdinalIgnoreCase);
+            if (!under) continue;
+            if (remaining.Any(r => fp.Equals(r, StringComparison.OrdinalIgnoreCase) ||
+                                   fp.StartsWith(WithSep(r), StringComparison.OrdinalIgnoreCase))) continue;
             _items.TryRemove(kv.Key, out _);
         }
         _cacheDirty = 1;
@@ -189,7 +203,7 @@ public sealed class LibraryIndex : IDisposable
 
     // ---------------------------------------------------------------- scanning
 
-    private readonly record struct RawEntry(string Path, long Size, DateTime ModifiedUtc);
+    private readonly record struct RawEntry(string Path, long Size, DateTime ModifiedUtc, bool IsDirectory);
 
     private EnumerationOptions ScanOptions(bool everything) => new()
     {
@@ -213,6 +227,13 @@ public sealed class LibraryIndex : IDisposable
     private void ScanInto(ConcurrentDictionary<string, LibraryItem> target, string root)
     {
         if (!Directory.Exists(root)) return;
+        try
+        {
+            var rootInfo = new DirectoryInfo(root);
+            target[root] = MakeFolder(root, rootInfo.LastWriteTimeUtc);
+        }
+        catch { /* root vanished */ }
+
         var metas = new List<string>();
         // A root the user explicitly picked inside a normally-skipped area (e.g. C:\Windows\Fonts or a
         // hidden folder) is scanned without skipping, as is everything in "Scan everything" mode.
@@ -220,14 +241,21 @@ public sealed class LibraryIndex : IDisposable
         try
         {
             var en = new FileSystemEnumerable<RawEntry>(root,
-                (ref FileSystemEntry e) => new RawEntry(e.ToFullPath(), e.Length, e.LastWriteTimeUtc.UtcDateTime),
+                (ref FileSystemEntry e) => new RawEntry(e.ToFullPath(), e.Length, e.LastWriteTimeUtc.UtcDateTime, e.IsDirectory),
                 ScanOptions(everything))
             {
-                ShouldIncludePredicate = (ref FileSystemEntry e) => !e.IsDirectory,
+                ShouldIncludePredicate = everything
+                    ? (ref FileSystemEntry e) => true
+                    : (ref FileSystemEntry e) => !e.IsDirectory || ShouldRecurseDefault(ref e),
                 ShouldRecursePredicate = everything ? (ref FileSystemEntry e) => true : ShouldRecurseDefault,
             };
             foreach (var raw in en)
             {
+                if (raw.IsDirectory)
+                {
+                    target[raw.Path] = MakeFolder(raw.Path, raw.ModifiedUtc);
+                    continue;
+                }
                 var ext = Path.GetExtension(raw.Path);
                 if (ext.Equals(".shammmeta", StringComparison.OrdinalIgnoreCase)) { metas.Add(raw.Path); continue; }
                 if (IsPackagePart(ext)) continue;
@@ -265,17 +293,46 @@ public sealed class LibraryIndex : IDisposable
         return MediaKind.Other;
     }
 
+    /// <summary>
+    /// Search haystack is the item's own name only. Parent folders are excluded so
+    /// a query that appears only in an ancestor directory does not return children.
+    /// </summary>
+    internal static string NameSearchBlob(string path, string? title = null)
+    {
+        var name = LibraryItem.FileOrFolderName(path).ToLowerInvariant();
+        if (string.IsNullOrWhiteSpace(title)) return name;
+        var t = title.Trim();
+        if (t.IndexOfAny(['\\', '/']) >= 0) t = LibraryItem.FileOrFolderName(t);
+        t = t.ToLowerInvariant();
+        return t.Length == 0 || t == name ? name : name + " " + t;
+    }
+
     private static LibraryItem MakePlain(string path, long size, DateTime modUtc) => new()
     {
         Id = "plain:" + path.ToLowerInvariant(),
         Title = Path.GetFileNameWithoutExtension(path),
         FilePath = path,
         IsEncrypted = false,
+        IsFolder = false,
         Kind = ClassifyPlain(path),
         SizeBytes = size,
         ModifiedUtc = modUtc,
         IndexedAtUtc = DateTime.UtcNow,
-        SearchBlob = path.ToLowerInvariant(),
+        SearchBlob = NameSearchBlob(path),
+    };
+
+    private static LibraryItem MakeFolder(string path, DateTime modUtc) => new()
+    {
+        Id = "dir:" + path.ToLowerInvariant(),
+        Title = LibraryItem.FileOrFolderName(path),
+        FilePath = path,
+        IsEncrypted = false,
+        IsFolder = true,
+        Kind = MediaKind.Other,
+        SizeBytes = 0,
+        ModifiedUtc = modUtc,
+        IndexedAtUtc = DateTime.UtcNow,
+        SearchBlob = NameSearchBlob(path),
     };
 
     private static LibraryItem? MakeEncrypted(string metaPath)
@@ -305,7 +362,7 @@ public sealed class LibraryIndex : IDisposable
             ContentType = meta.ContentType,
             IndexedAtUtc = DateTime.UtcNow,
         };
-        item.SearchBlob = $"{vidPath}|{item.Title} protected drm{(meta.IsPdf ? " pdf document" : "")}".ToLowerInvariant();
+        item.SearchBlob = NameSearchBlob(vidPath, item.Title);
         return item;
     }
 
@@ -353,6 +410,15 @@ public sealed class LibraryIndex : IDisposable
     {
         if (Directory.Exists(path))
         {
+            if (!IsSkippedLive(path) || Roots.Any(r => path.Equals(r, StringComparison.OrdinalIgnoreCase)))
+            {
+                try
+                {
+                    var di = new DirectoryInfo(path);
+                    _items[path] = MakeFolder(path, di.LastWriteTimeUtc);
+                }
+                catch { }
+            }
             ScanInto(_items, path); // new / moved-in folder
         }
         else if (File.Exists(path))
@@ -492,9 +558,9 @@ public sealed class LibraryIndex : IDisposable
     // ---------------------------------------------------------------- search
 
     /// <summary>
-    /// Everything-style search: tokens AND-ed, case-insensitive substring over the
-    /// full path (and title for protected). Optional kind filter, sorted, cancellable.
-    /// Call from a background thread.
+    /// Search: tokens AND-ed, case-insensitive substring over the item's own
+    /// file name or folder name (and title for protected). Optional kind filter,
+    /// sorted, cancellable. Call from a background thread.
     /// </summary>
     public List<LibraryItem> Search(string? query, Func<LibraryItem, bool>? filter,
         SortColumn sort, bool descending, CancellationToken ct)
@@ -577,9 +643,9 @@ public sealed class LibraryIndex : IDisposable
     // ---------------------------------------------------------------- cache
 
     /// <summary>
-    /// Binary cache of plain entries (path, size, mtime). Protected packages are not
-    /// cached — key material stays only in the .shammmeta on disk and is re-read by the
-    /// rescan that follows every launch.
+    /// Binary cache of plain files and folders (path, size, mtime, isFolder).
+    /// Protected packages are not cached — key material stays only in the
+    /// .shammmeta on disk and is re-read by the rescan that follows every launch.
     /// </summary>
     private void LoadCache()
     {
@@ -594,8 +660,11 @@ public sealed class LibraryIndex : IDisposable
             var path = br.ReadString();
             var size = br.ReadInt64();
             var mod = new DateTime(br.ReadInt64(), DateTimeKind.Utc);
-            if (!roots.Any(r => path.StartsWith(r, StringComparison.OrdinalIgnoreCase))) continue;
-            _items.TryAdd(path, MakePlain(path, size, mod));
+            var isFolder = br.ReadBoolean();
+            var underRoot = roots.Any(r => path.StartsWith(r, StringComparison.OrdinalIgnoreCase)) ||
+                            Roots.Any(r => path.Equals(r, StringComparison.OrdinalIgnoreCase));
+            if (!underRoot) continue;
+            _items.TryAdd(path, isFolder ? MakeFolder(path, mod) : MakePlain(path, size, mod));
         }
     }
 
@@ -621,6 +690,7 @@ public sealed class LibraryIndex : IDisposable
                         bw.Write(it.FilePath);
                         bw.Write(it.SizeBytes);
                         bw.Write(it.ModifiedUtc.Ticks);
+                        bw.Write(it.IsFolder);
                     }
                 }
                 File.Move(tmp, CachePath, overwrite: true);

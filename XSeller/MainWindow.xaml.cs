@@ -398,11 +398,11 @@ public partial class MainWindow : Window
 
     private Func<LibraryItem, bool>? CurrentFilter() => _filter switch
     {
-        FilterKind.Protected => i => i.Kind == MediaKind.Protected || i.IsEncrypted,
-        FilterKind.Video => i => i.Kind == MediaKind.Video,
-        FilterKind.Pdf => i => i.Kind == MediaKind.Pdf || i.IsProtectedPdf,
-        FilterKind.Image => i => i.Kind == MediaKind.Image,
-        FilterKind.Exe => i => i.Kind == MediaKind.Exe,
+        FilterKind.Protected => i => !i.IsFolder && (i.Kind == MediaKind.Protected || i.IsEncrypted),
+        FilterKind.Video => i => !i.IsFolder && i.Kind == MediaKind.Video,
+        FilterKind.Pdf => i => !i.IsFolder && (i.Kind == MediaKind.Pdf || i.IsProtectedPdf),
+        FilterKind.Image => i => !i.IsFolder && i.Kind == MediaKind.Image,
+        FilterKind.Exe => i => !i.IsFolder && i.Kind == MediaKind.Exe,
         _ => null,
     };
 
@@ -442,7 +442,17 @@ public partial class MainWindow : Window
         IndexCountText.Text = $"{_index.Count:N0} indexed · {results.Count:N0} shown · {sw.ElapsedMilliseconds} ms"
                               + (_index.IsScanning ? " · scanning…" : "");
         if (!_sending && StatusText.Text.StartsWith("Loading index"))
-            StatusText.Text = _index.IsScanning ? "Loading index… type to search instantly." : $"Indexed {_index.Count:N0} files.";
+            StatusText.Text = _index.IsScanning ? "Loading index… type to search instantly." : $"Indexed {_index.Count:N0} items.";
+    }
+
+    private void ResultsList_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_sending) return;
+        if (ResultsList.SelectedItem is not LibraryItem it) return;
+        var n = ResultsList.SelectedItems.Count;
+        StatusText.Text = n == 1
+            ? $"{it.Name}  ·  {it.FilePath}"
+            : $"{n} selected  ·  {it.Name}  ·  {it.FilePath}";
     }
 
     private void ResultsHeader_Click(object sender, RoutedEventArgs e)
@@ -496,6 +506,11 @@ public partial class MainWindow : Window
         {
             try
             {
+                if (it.IsFolder)
+                {
+                    System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(it.FilePath) { UseShellExecute = true });
+                    continue;
+                }
                 if (it.IsEncrypted)
                 {
                     // Protected packages are not playable on the PC; show them in Explorer instead.
@@ -529,14 +544,18 @@ public partial class MainWindow : Window
     private void QueueSelection()
     {
         var added = 0;
+        var skippedFolders = 0;
         foreach (var it in SelectedItems())
         {
+            if (it.IsFolder) { skippedFolders++; continue; }
             if (_queue.Any(q => string.Equals(q.FilePath, it.FilePath, StringComparison.OrdinalIgnoreCase))) continue;
             _queue.Add(it);
             added++;
         }
         UpdateQueueText();
-        StatusText.Text = added > 0 ? $"Added {added} file(s) to the send queue." : "Already queued.";
+        StatusText.Text = added > 0 ? $"Added {added} file(s) to the send queue."
+            : skippedFolders > 0 ? "Folders stay in the search results; queue a file inside the folder to send it."
+            : "Already queued.";
     }
 
     private void UpdateQueueText()
@@ -810,7 +829,7 @@ public partial class MainWindow : Window
     private void MenuSetPrice_Click(object sender, RoutedEventArgs e)
     {
         if (!Session.IsAdmin) return;
-        var items = SelectedItems().Where(i => !i.IsEncrypted).ToList();
+        var items = SelectedItems().Where(i => !i.IsEncrypted && !i.IsFolder).ToList();
         if (items.Count == 0) { StatusText.Text = "Pick plain (unprotected) items — protected videos carry their own price."; return; }
         var cur = Prices.GetItem(items[0].FilePath);
         var ans = Views.AdminWindow.Prompt(this, $"Price for {items.Count} item(s) (empty = use the category price):", false, cur?.ToString() ?? "");
@@ -827,7 +846,7 @@ public partial class MainWindow : Window
 
     private async void Send_Click(object sender, RoutedEventArgs e)
     {
-        var items = _queue.Count > 0 ? _queue.ToList() : SelectedItems();
+        var items = (_queue.Count > 0 ? _queue.ToList() : SelectedItems()).Where(i => !i.IsFolder).ToList();
         var fromQueue = _queue.Count > 0;
         if (await SendAsync(items) && fromQueue)
         {
@@ -903,6 +922,11 @@ public partial class MainWindow : Window
         if (ResultsList.SelectedItem is not LibraryItem item)
         {
             StatusText.Text = "Select a file first.";
+            return;
+        }
+        if (item.IsFolder)
+        {
+            StatusText.Text = "Select a file, not a folder.";
             return;
         }
         var wpf = new Microsoft.Win32.OpenFolderDialog { Title = "Select USB drive or folder" };

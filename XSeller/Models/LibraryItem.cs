@@ -13,6 +13,8 @@ public class LibraryItem
     public string FilePath { get; set; } = "";
     public string? MetaPath { get; set; }
     public bool IsEncrypted { get; set; }
+    /// <summary>True when this row is a directory, not a file.</summary>
+    public bool IsFolder { get; set; }
     public MediaKind Kind { get; set; } = MediaKind.Other;
     public int TokenPrice { get; set; }
     public bool IsVertical { get; set; }
@@ -26,19 +28,26 @@ public class LibraryItem
     public bool IsProtectedPdf => IsEncrypted && string.Equals(ContentType, "pdf", StringComparison.OrdinalIgnoreCase);
     public DateTime ModifiedUtc { get; set; }
 
-    /// <summary>Display name (file name; protected packages show their title).</summary>
-    public string Name => _name ??= IsEncrypted ? Title : Path.GetFileName(FilePath);
+    /// <summary>Visible result text: file name or folder name only (never a path).</summary>
+    public string Name => _name ??= DisplayName();
     private string? _name;
 
-    /// <summary>Containing folder, Everything-style "Path" column.</summary>
-    public string Folder => Path.GetDirectoryName(FilePath) ?? "";
+    /// <summary>Containing folder. Kept for tooltips / status, not shown as result text.</summary>
+    public string Folder => Path.GetDirectoryName(FilePath.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)) ?? "";
 
-    public string TypeLabel => IsEncrypted ? "Protected (" + FormatLabel + ")"
+    /// <summary>Full path for hover tooltip and the status bar.</summary>
+    public string PathTooltip => FilePath;
+
+    /// <summary>Small glyph so folders read as folders and files as files.</summary>
+    public string KindGlyph => IsFolder ? "📁" : IsEncrypted ? "🔒" : "📄";
+
+    public string TypeLabel => IsFolder ? "Folder"
+        : IsEncrypted ? "Protected (" + FormatLabel + ")"
         : Kind == MediaKind.Other ? FormatLabel + " file" : FormatLabel + " " + KindLabel;
 
     public string ModifiedLabel => ModifiedUtc == default ? "" : ModifiedUtc.ToLocalTime().ToString("yyyy-MM-dd HH:mm");
 
-    public string KindLabel => Kind switch
+    public string KindLabel => IsFolder ? "Folder" : Kind switch
     {
         MediaKind.Protected => "Protected",
         MediaKind.Video => "Video",
@@ -52,6 +61,7 @@ public class LibraryItem
     {
         get
         {
+            if (IsFolder) return "Folder";
             if (IsEncrypted)
                 return IsProtectedPdf ? "PDF" : IsVertical ? "Reels" : "DRM";
             var ext = Path.GetExtension(FilePath);
@@ -60,13 +70,39 @@ public class LibraryItem
         }
     }
 
-    public string SizeLabel =>
+    public string SizeLabel => IsFolder ? "" :
         SizeBytes >= 1_073_741_824 ? $"{SizeBytes / 1_073_741_824.0:0.0} GB" :
         SizeBytes >= 1_048_576 ? $"{SizeBytes / 1_048_576.0:0.0} MB" :
         SizeBytes >= 1024 ? $"{SizeBytes / 1024.0:0} KB" : $"{SizeBytes} B";
 
     /// <summary>Precomputed lowercase haystack for instant substring search.</summary>
     public string SearchBlob { get; set; } = "";
+
+    /// <summary>
+    /// Last path segment only. Drive roots ("C:\") keep the root text so the
+    /// row is never blank. Protected titles that themselves look like a path
+    /// are reduced to the file/folder name.
+    /// </summary>
+    public static string FileOrFolderName(string path)
+    {
+        if (string.IsNullOrWhiteSpace(path)) return "";
+        var trimmed = path.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        var name = Path.GetFileName(trimmed);
+        if (!string.IsNullOrEmpty(name)) return name;
+        // Path.GetFileName is empty for roots such as "C:\".
+        return trimmed.Length > 0 ? trimmed : path;
+    }
+
+    private string DisplayName()
+    {
+        if (IsEncrypted)
+        {
+            var title = Title ?? "";
+            if (title.IndexOfAny(['\\', '/']) >= 0) return FileOrFolderName(title);
+            if (!string.IsNullOrWhiteSpace(title)) return title;
+        }
+        return FileOrFolderName(FilePath);
+    }
 
     public VideoMetadata? ToMetadata()
     {
