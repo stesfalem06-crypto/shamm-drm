@@ -1,0 +1,166 @@
+<Window x:Class="Watermark.App.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Shamm Watermark" Height="760" Width="1080"
+        MinHeight="640" MinWidth="920"
+        Background="{StaticResource BgDark}"
+        FontFamily="Segoe UI"
+        WindowStartupLocation="CenterScreen">
+    <Grid Margin="22">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <Grid Grid.Row="0" Margin="0,0,0,14">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+            <StackPanel>
+                <TextBlock Text="Shamm Watermark" FontSize="26" FontWeight="Bold" Foreground="{StaticResource TextPrimary}"/>
+                <TextBlock Text="Hide a shop code inside a normal movie copy. Offline. No re-encode."
+                           Foreground="{StaticResource TextMuted}" Margin="0,4,0,0"/>
+            </StackPanel>
+            <Border Grid.Column="1" Background="{StaticResource BgPanel}" CornerRadius="10" Padding="12,8" VerticalAlignment="Center">
+                <TextBlock x:Name="KeyStatusText" Text="Key: …" Foreground="{StaticResource TextMuted}"/>
+            </Border>
+        </Grid>
+
+        <TabControl Grid.Row="1" Background="{StaticResource BgPanel}" BorderThickness="0">
+            <TabItem Header="Mark movies">
+                <Grid Margin="16">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+                    <StackPanel>
+                        <TextBlock Text="Source videos" Foreground="{StaticResource TextMuted}" Margin="0,0,0,6"/>
+                        <DockPanel Margin="0,0,0,8">
+                            <Button DockPanel.Dock="Right" Content="Add folder…" Style="{StaticResource SecondaryButton}" Margin="8,0,0,0" Click="AddSourceFolder_Click"/>
+                            <Button DockPanel.Dock="Right" Content="Add videos…" Style="{StaticResource SecondaryButton}" Margin="8,0,0,0" Click="AddVideos_Click"/>
+                            <Button DockPanel.Dock="Right" Content="Clear" Style="{StaticResource SecondaryButton}" Click="ClearSources_Click"/>
+                            <TextBox x:Name="SourceHint" IsReadOnly="True" Text="No videos selected."/>
+                        </DockPanel>
+                        <ListBox x:Name="SourceList" Height="110" Background="#121826" Foreground="{StaticResource TextPrimary}" BorderBrush="#31405A"/>
+                    </StackPanel>
+
+                    <Grid Grid.Row="1" Margin="0,12,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="16"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <DockPanel>
+                            <TextBlock DockPanel.Dock="Top" Text="Shop names (one per line)" Foreground="{StaticResource TextMuted}" Margin="0,0,0,6"/>
+                            <Button DockPanel.Dock="Bottom" Content="Import shop list…" Style="{StaticResource SecondaryButton}" Margin="0,8,0,0" Click="ImportShops_Click"/>
+                            <TextBox x:Name="ShopBox" AcceptsReturn="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto"/>
+                        </DockPanel>
+                        <DockPanel Grid.Column="2">
+                            <TextBlock DockPanel.Dock="Top" Text="Output folder" Foreground="{StaticResource TextMuted}" Margin="0,0,0,6"/>
+                            <Button DockPanel.Dock="Bottom" Content="Choose output folder…" Style="{StaticResource SecondaryButton}" Margin="0,8,0,0" Click="ChooseOutput_Click"/>
+                            <TextBlock DockPanel.Dock="Bottom" Text="Each shop gets its own folder: Output\ShopName\movie.mp4"
+                                       Foreground="{StaticResource TextMuted}" TextWrapping="Wrap" Margin="0,10,0,0"/>
+                            <TextBox x:Name="OutputBox" IsReadOnly="True" VerticalAlignment="Top"/>
+                        </DockPanel>
+                    </Grid>
+
+                    <StackPanel Grid.Row="2" Margin="0,12,0,0">
+                        <ProgressBar x:Name="MarkProgress" Height="8" Minimum="0" Maximum="100" Background="#121826" Foreground="{StaticResource Accent}" BorderThickness="0"/>
+                        <TextBlock x:Name="MarkStatus" Text="Ready." Foreground="{StaticResource TextMuted}" Margin="0,6,0,0"/>
+                    </StackPanel>
+
+                    <StackPanel Grid.Row="3" Orientation="Horizontal" Margin="0,12,0,0">
+                        <Button x:Name="MarkButton" Content="Mark copies" Style="{StaticResource PrimaryButton}" Click="Mark_Click"/>
+                        <Button x:Name="CancelMarkButton" Content="Cancel" Style="{StaticResource SecondaryButton}" Margin="8,0,0,0" IsEnabled="False" Click="CancelMark_Click"/>
+                    </StackPanel>
+                </Grid>
+            </TabItem>
+
+            <TabItem Header="Read code">
+                <Grid Margin="16">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+                    <DockPanel Margin="0,0,0,10">
+                        <Button DockPanel.Dock="Right" Content="Export CSV…" Style="{StaticResource SecondaryButton}" Margin="8,0,0,0" Click="ExportReadCsv_Click"/>
+                        <Button DockPanel.Dock="Right" Content="Read folder…" Style="{StaticResource SecondaryButton}" Margin="8,0,0,0" Click="ReadFolder_Click"/>
+                        <Button DockPanel.Dock="Right" Content="Read video…" Style="{StaticResource PrimaryButton}" Click="ReadVideo_Click"/>
+                        <TextBlock Text="Pick a suspect copy. Only this app, with your key, can read the shop name."
+                                   Foreground="{StaticResource TextMuted}" VerticalAlignment="Center"/>
+                    </DockPanel>
+                    <DataGrid x:Name="ReadGrid" Grid.Row="1" AutoGenerateColumns="False" IsReadOnly="True"
+                              Background="#121826" Foreground="{StaticResource TextPrimary}"
+                              RowBackground="#121826" AlternatingRowBackground="#182033"
+                              BorderBrush="#31405A" HeadersVisibility="Column">
+                        <DataGrid.Columns>
+                            <DataGridTextColumn Header="File" Binding="{Binding File}" Width="2*"/>
+                            <DataGridTextColumn Header="Status" Binding="{Binding Status}" Width="110"/>
+                            <DataGridTextColumn Header="Shop" Binding="{Binding Shop}" Width="*"/>
+                            <DataGridTextColumn Header="Movie" Binding="{Binding Movie}" Width="*"/>
+                            <DataGridTextColumn Header="Marked (UTC)" Binding="{Binding MarkedAt}" Width="150"/>
+                            <DataGridTextColumn Header="Message" Binding="{Binding Message}" Width="2*"/>
+                        </DataGrid.Columns>
+                    </DataGrid>
+                    <TextBlock x:Name="ReadStatusText" Grid.Row="2" Text="Ready." Foreground="{StaticResource TextMuted}" Margin="0,10,0,0"/>
+                </Grid>
+            </TabItem>
+
+            <TabItem Header="Log">
+                <Grid Margin="16">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                    </Grid.RowDefinitions>
+                    <DockPanel Margin="0,0,0,10">
+                        <Button DockPanel.Dock="Right" Content="Export log CSV…" Style="{StaticResource SecondaryButton}" Click="ExportLog_Click"/>
+                        <Button DockPanel.Dock="Right" Content="Refresh" Style="{StaticResource SecondaryButton}" Margin="0,0,8,0" Click="RefreshLog_Click"/>
+                        <TextBlock Text="Local record of which shop received which movie." Foreground="{StaticResource TextMuted}" VerticalAlignment="Center"/>
+                    </DockPanel>
+                    <DataGrid x:Name="LogGrid" Grid.Row="1" AutoGenerateColumns="False" IsReadOnly="True"
+                              Background="#121826" Foreground="{StaticResource TextPrimary}"
+                              RowBackground="#121826" AlternatingRowBackground="#182033"
+                              BorderBrush="#31405A">
+                        <DataGrid.Columns>
+                            <DataGridTextColumn Header="When (UTC)" Binding="{Binding MarkedAtUtc}" Width="150"/>
+                            <DataGridTextColumn Header="Shop" Binding="{Binding Shop}" Width="*"/>
+                            <DataGridTextColumn Header="Movie" Binding="{Binding Movie}" Width="*"/>
+                            <DataGridTextColumn Header="Output" Binding="{Binding OutputPath}" Width="2*"/>
+                        </DataGrid.Columns>
+                    </DataGrid>
+                </Grid>
+            </TabItem>
+
+            <TabItem Header="Key">
+                <StackPanel Margin="16" MaxWidth="720" HorizontalAlignment="Left">
+                    <TextBlock Text="Owner secret key" FontSize="18" FontWeight="SemiBold" Foreground="{StaticResource TextPrimary}"/>
+                    <TextBlock TextWrapping="Wrap" Margin="0,8,0,12" Foreground="{StaticResource TextMuted}"
+                               Text="The key is created on first run and stored protected on this PC. Back it up. Any other PC that must read shop codes needs the same key file."/>
+                    <TextBlock x:Name="KeyFingerprintText" Foreground="{StaticResource TextPrimary}" Margin="0,0,0,16"/>
+                    <StackPanel Orientation="Horizontal">
+                        <Button Content="Export key file…" Style="{StaticResource PrimaryButton}" Click="ExportKey_Click"/>
+                        <Button Content="Import key file…" Style="{StaticResource SecondaryButton}" Margin="8,0,0,0" Click="ImportKey_Click"/>
+                    </StackPanel>
+                </StackPanel>
+            </TabItem>
+
+            <TabItem Header="About">
+                <StackPanel Margin="16">
+                    <TextBlock Text="Shamm Watermark" FontSize="20" FontWeight="Bold" Foreground="{StaticResource TextPrimary}"/>
+                    <TextBlock Text="Developed by 9 Multimedia and IT Solutions (Shamm Tesfalem), 07162947"
+                               Foreground="{StaticResource TextPrimary}" FontSize="15" Margin="0,16,0,0" TextWrapping="Wrap"/>
+                    <TextBlock TextWrapping="Wrap" Margin="0,16,0,0" Foreground="{StaticResource TextMuted}"
+                               Text="This tool writes an encrypted shop code into a normal video file. The movie still opens in VLC, Windows Media Player, TVs and phones. Exact copies keep the code. Re-encoding removes it."/>
+                </StackPanel>
+            </TabItem>
+        </TabControl>
+
+        <TextBlock x:Name="FooterText" Grid.Row="2" Margin="0,10,0,0" Foreground="{StaticResource TextMuted}"
+                   Text="Offline app. Keep the key backup in a safe place."/>
+    </Grid>
+</Window>

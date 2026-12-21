@@ -1,0 +1,74 @@
+name: Build Shamm Watermark
+
+on:
+  push:
+    paths:
+      - "Watermark/**"
+      - ".github/workflows/build-watermark.yml"
+  pull_request:
+    paths:
+      - "Watermark/**"
+      - ".github/workflows/build-watermark.yml"
+  workflow_dispatch: {}
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup .NET 8
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+
+      - name: Setup FFmpeg
+        run: choco install ffmpeg -y --no-progress
+
+      - name: Test core mark/read
+        run: dotnet test Watermark/tests/Watermark.Tests/Watermark.Tests.csproj -c Release
+
+      - name: Publish win-x64
+        run: dotnet publish Watermark/src/Watermark.App/Watermark.App.csproj -c Release -r win-x64 --self-contained true -o Watermark/publish/win-x64
+
+      - name: Publish win-x86
+        run: dotnet publish Watermark/src/Watermark.App/Watermark.App.csproj -c Release -r win-x86 --self-contained true -o Watermark/publish/win-x86
+
+      - name: Add install scripts
+        shell: cmd
+        run: |
+          copy Watermark\Install-Watermark.bat Watermark\publish\win-x64\Install-Watermark.bat
+          copy Watermark\Install-Watermark.bat Watermark\publish\win-x86\Install-Watermark.bat
+          copy Watermark\README.md Watermark\publish\win-x64\README.md
+          copy Watermark\README.md Watermark\publish\win-x86\README.md
+
+      - name: Build Inno Setup installers
+        shell: pwsh
+        run: |
+          choco install innosetup -y --no-progress
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { $iscc = "$env:ProgramFiles\Inno Setup 6\ISCC.exe" }
+          & $iscc "/DArch=x64" "Watermark\installer\Watermark.iss"
+          & $iscc "/DArch=x86" "Watermark\installer\Watermark.iss"
+
+      - name: Zip portable builds
+        shell: pwsh
+        run: |
+          Compress-Archive -Path Watermark\publish\win-x64\* -DestinationPath Watermark\publish\ShammWatermark-win-x64.zip -Force
+          Compress-Archive -Path Watermark\publish\win-x86\* -DestinationPath Watermark\publish\ShammWatermark-win-x86.zip -Force
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ShammWatermark-windows-x64
+          path: |
+            Watermark/publish/win-x64/
+            Watermark/publish/ShammWatermark-win-x64.zip
+            Watermark/publish/ShammWatermark-win-x64-setup.exe
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ShammWatermark-windows-x86
+          path: |
+            Watermark/publish/win-x86/
+            Watermark/publish/ShammWatermark-win-x86.zip
+            Watermark/publish/ShammWatermark-win-x86-setup.exe
