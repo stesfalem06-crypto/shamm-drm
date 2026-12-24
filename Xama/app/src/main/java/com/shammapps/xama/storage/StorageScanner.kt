@@ -127,8 +127,8 @@ class StorageScanner(private val context: Context) {
             val path = dir.absolutePath
             if (!visited.add(path)) continue
             if (LibraryPaths.shouldSkipDir(path, dir.name) || dir.name in SKIP_DIRS) continue
-            if (!dir.exists()) continue
             val mtime = dir.lastModified()
+            if (mtime == 0L && !dir.exists()) continue
             var entry = cache[path]
             if (entry == null || entry.mtime != mtime) {
                 val children = try { dir.listFiles() } catch (_: Exception) { null } ?: continue

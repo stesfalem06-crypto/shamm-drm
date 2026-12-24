@@ -22,14 +22,18 @@ import java.util.UUID
  */
 object FeedbackStore {
     private val lock = Any()
+    @Volatile private var cached: FeedbackFormat.FileDoc? = null
 
     fun load(context: Context): FeedbackFormat.FileDoc {
+        cached?.let { return it }
         synchronized(lock) {
+            cached?.let { return it }
             for (f in aggregateFiles(context)) {
                 val parsed = readFile(f) ?: continue
+                cached = parsed
                 return parsed
             }
-            return emptyDoc(context)
+            return emptyDoc(context).also { cached = it }
         }
     }
 
@@ -93,16 +97,19 @@ object FeedbackStore {
                 updated,
             )
             writeAll(context, next, video)
+            cached = next
             return FeedbackFormat.find(next, video.id) ?: updated
         }
     }
 
     private fun loadUnlocked(context: Context): FeedbackFormat.FileDoc {
+        cached?.let { return it }
         for (f in aggregateFiles(context)) {
             val parsed = readFile(f) ?: continue
+            cached = parsed
             return parsed
         }
-        return emptyDoc(context)
+        return emptyDoc(context).also { cached = it }
     }
 
     private fun emptyDoc(context: Context) = FeedbackFormat.FileDoc(

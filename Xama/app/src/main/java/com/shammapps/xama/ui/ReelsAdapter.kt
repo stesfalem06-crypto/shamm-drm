@@ -71,7 +71,20 @@ class ReelsAdapter(
         val rateLabel: TextView = itemView.findViewById(R.id.reelRateLabel)
         val topVolume: SeekBar = itemView.findViewById(R.id.reelTopVolumeBar)
         val topVolumeText: TextView = itemView.findViewById(R.id.reelTopVolumeText)
+        val topVolumePanel: View = itemView.findViewById(R.id.reelTopVolume)
         var syncingVolume = false
+        private val hideTopVolume = Runnable { topVolumePanel.visibility = View.GONE }
+
+        fun showTopVolume() {
+            syncTopVolume()
+            topVolumePanel.visibility = View.VISIBLE
+            mainHandler.removeCallbacks(hideTopVolume)
+        }
+
+        fun hideTopVolumeSoon() {
+            mainHandler.removeCallbacks(hideTopVolume)
+            mainHandler.postDelayed(hideTopVolume, 1200)
+        }
         val level: View = itemView.findViewById(R.id.reelLevel)
         val levelIcon: ImageView = itemView.findViewById(R.id.reelLevelIcon)
         val levelBar: android.widget.ProgressBar = itemView.findViewById(R.id.reelLevelBar)
@@ -210,6 +223,7 @@ class ReelsAdapter(
             val act = ctx as? Activity ?: return@setOnClickListener
             FeedbackUi.show(act, video) { holder.bindMarks() }
         }
+        holder.topVolumePanel.visibility = View.GONE
         bindTopVolume(holder)
         bindSliders(holder)
         holder.timePos.text = "0:00"
@@ -264,10 +278,11 @@ class ReelsAdapter(
         })
         val slop = android.view.ViewConfiguration.get(ctx).scaledTouchSlop
         var downX = 0f; var downY = 0f; var horiz = false; var leftSide = true; var startLevel = 0f
+        var topVolumeGesture = false
         holder.playerView.setOnTouchListener { v, ev ->
             when (ev.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
-                    downX = ev.x; downY = ev.y; horiz = false
+                    downX = ev.x; downY = ev.y; horiz = false; topVolumeGesture = false
                     leftSide = ev.x < v.width / 2f
                     startLevel = if (leftSide) brightness(ctx) else volumeFraction(ctx)
                 }
@@ -275,13 +290,20 @@ class ReelsAdapter(
                     val dx = ev.x - downX; val dy = ev.y - downY
                     if (!horiz && abs(dx) > slop * 1.5f && abs(dx) > abs(dy) * 1.3f) {
                         horiz = true
+                        // Near the top, a horizontal drag adjusts volume and reveals the slider.
+                        topVolumeGesture = downY < v.height * 0.22f
+                        if (topVolumeGesture) startLevel = volumeFraction(ctx)
                         v.parent?.requestDisallowInterceptTouchEvent(true)
                         val cancel = MotionEvent.obtain(ev).apply { action = MotionEvent.ACTION_CANCEL }
                         detector.onTouchEvent(cancel); cancel.recycle()
                     }
                     if (horiz) {
                         val frac = (startLevel + dx / (v.width.coerceAtLeast(1) * 0.8f)).coerceIn(0f, 1f)
-                        if (leftSide) {
+                        if (topVolumeGesture) {
+                            setVolumeFraction(ctx, frac)
+                            holder.showTopVolume()
+                            holder.showLevel(R.drawable.ic_volume, (frac * 100).toInt())
+                        } else if (leftSide) {
                             setBrightness(ctx, frac); holder.showLevel(R.drawable.ic_brightness, (frac * 100).toInt())
                             holder.sliderBright.progress = (frac * 100).toInt()
                         } else {
@@ -292,7 +314,13 @@ class ReelsAdapter(
                     }
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                    if (horiz) { horiz = false; v.parent?.requestDisallowInterceptTouchEvent(false); return@setOnTouchListener true }
+                    if (horiz) {
+                        horiz = false
+                        v.parent?.requestDisallowInterceptTouchEvent(false)
+                        if (topVolumeGesture) holder.hideTopVolumeSoon()
+                        topVolumeGesture = false
+                        return@setOnTouchListener true
+                    }
                 }
             }
             detector.onTouchEvent(ev)
@@ -312,8 +340,8 @@ class ReelsAdapter(
                 holder.sliderVol.progress = value
                 holder.showLevel(R.drawable.ic_volume, value)
             }
-            override fun onStartTrackingTouch(sb: SeekBar) {}
-            override fun onStopTrackingTouch(sb: SeekBar) {}
+            override fun onStartTrackingTouch(sb: SeekBar) { holder.showTopVolume() }
+            override fun onStopTrackingTouch(sb: SeekBar) { holder.hideTopVolumeSoon() }
         })
     }
 
@@ -468,6 +496,7 @@ class ReelsAdapter(
     override fun onViewRecycled(holder: ReelHolder) {
         super.onViewRecycled(holder)
         holder.wantPlaying = false
+        holder.topVolumePanel.visibility = View.GONE
         releaseHolder(holder)
         bound -= holder
     }

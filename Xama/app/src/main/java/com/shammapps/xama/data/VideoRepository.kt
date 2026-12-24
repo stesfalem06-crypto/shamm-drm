@@ -25,24 +25,38 @@ class VideoRepository(private val context: Context) {
      * folder (e.g. Movies/Xama) and therefore show up again via MediaStore; those
      * duplicates are collapsed by file name + size (or by resolved path).
      */
-    fun loadAll(): List<LocalVideo> {
+    fun loadAll(): List<LocalVideo> = mergeLibrary(loadFast(), loadWalk())
+
+    /**
+     * Fast path: MediaStore + shop folders + protected packages.
+     * Does not walk the filesystem, so the library can appear immediately.
+     */
+    fun loadFast(): List<LocalVideo> {
         try { XamaStorage.importMediaIncoming(context) } catch (_: Exception) {}
-        // Walk first: it imports protected packages found in receive folders.
-        val walked = if (XamaStorage.canWalkStorage(context)) {
-            try {
-                walkStorage(full = XamaStorage.scanAllEnabled(context))
-            } catch (_: Throwable) { emptyList() }
-        } else emptyList()
-        val protected = loadIncoming()
-        val device = loadDeviceVideos()
-        val extraFiles = loadMediaStoreFiles()
-        val appPlain = loadAppPlain() + loadXamaPublicFolders()
-        val audio = loadDeviceAudio()
+        return mergeLibrary(
+            loadIncoming(),
+            loadDeviceVideos(),
+            loadDeviceAudio(),
+            loadMediaStoreFiles(),
+            loadAppPlain(),
+            loadXamaPublicFolders(),
+        )
+    }
+
+    /** Slow path: receive folders, and every folder when Scan all is on. */
+    fun loadWalk(): List<LocalVideo> {
+        if (!XamaStorage.canWalkStorage(context)) return emptyList()
+        return try {
+            walkStorage(full = XamaStorage.scanAllEnabled(context))
+        } catch (_: Throwable) {
+            emptyList()
+        }
+    }
+
+    fun mergeLibrary(vararg lists: List<LocalVideo>): List<LocalVideo> {
         val seen = HashSet<String>()
         val fileKeys = HashSet<String>()
-        val out = ArrayList<LocalVideo>(
-            protected.size + device.size + extraFiles.size + appPlain.size + audio.size + walked.size
-        )
+        val out = ArrayList<LocalVideo>(lists.sumOf { it.size })
 
         fun fileKey(v: LocalVideo): String? {
             val name = v.displayName.ifBlank { v.filePath.substringAfterLast('/') }
@@ -62,12 +76,7 @@ class VideoRepository(private val context: Context) {
                 out.add(v)
             }
         }
-        addAll(protected)
-        addAll(device)
-        addAll(audio)
-        addAll(extraFiles)
-        addAll(appPlain)
-        addAll(walked)
+        for (list in lists) addAll(list)
         return out
     }
 
@@ -530,14 +539,22 @@ class VideoRepository(private val context: Context) {
             cols.add(MediaStore.Files.FileColumns.DURATION)
             cols.add(MediaStore.Files.FileColumns.IS_PENDING)
         }
-        val exts = (VIDEO_EXTS + AUDIO_EXTS).toList()
+        // Prefer indexed media-type / mime filters. A short extension list still
+        // catches Samsung SD-card copies that MediaStore left unclassified.
+        val extraExts = listOf("mkv", "ts", "m2ts", "mts", "flv", "avi", "wmv", "vob", "divx", "mpg", "mpeg")
         val selection = buildString {
             append("(")
-            append(exts.joinToString(" OR ") { "LOWER(${MediaStore.Files.FileColumns.DISPLAY_NAME}) LIKE ?" })
+            append("${MediaStore.Files.FileColumns.MEDIA_TYPE}=${MediaStore.Files.FileColumns.MEDIA_TYPE_VIDEO}")
+            append(" OR ${MediaStore.Files.FileColumns.MEDIA_TYPE}=${MediaStore.Files.FileColumns.MEDIA_TYPE_AUDIO}")
+            append(" OR ${MediaStore.Files.FileColumns.MIME_TYPE} LIKE 'video/%'")
+            append(" OR ${MediaStore.Files.FileColumns.MIME_TYPE} LIKE 'audio/%'")
+            extraExts.forEach { _ ->
+                append(" OR LOWER(${MediaStore.Files.FileColumns.DISPLAY_NAME}) LIKE ?")
+            }
             append(")")
             pendingClause()?.let { append(" AND ($it)") }
         }
-        val args = exts.map { "%.$it" }.toTypedArray()
+        val args = extraExts.map { "%.$it" }.toTypedArray()
         val primary = XamaStorage.root().absolutePath
         try {
             context.contentResolver.query(collection, cols.toTypedArray(), selection, args, null)?.use { c ->

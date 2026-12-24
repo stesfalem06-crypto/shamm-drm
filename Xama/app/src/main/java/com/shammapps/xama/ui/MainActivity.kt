@@ -252,13 +252,26 @@ class MainActivity : AppCompatActivity() {
         updateToolbar()
 
         if (LibraryCache.items.isNotEmpty()) applyLibrary(LibraryCache.items)
-
-        // Rewrite every identity-file copy on each launch (+ media scan) so X Seller sees it over MTP.
-        if (savedInstanceState == null) {
+        else {
             val app = applicationContext
             loadExecutor.execute {
-                try { com.shammapps.xama.storage.XamaStorage.writeDeviceIdentity(app, force = true) } catch (_: Exception) {}
+                val snap = com.shammapps.xama.data.LibrarySnapshot.load(app)
+                if (snap.isNotEmpty()) runOnUiThread {
+                    if (!isFinishing && !isDestroyed && allItems.isEmpty()) {
+                        LibraryCache.update(snap)
+                        applyLibrary(snap)
+                    }
+                }
             }
+        }
+
+        // Rewrite every identity-file copy on each launch (+ media scan) so X Seller sees it over MTP.
+        // Do this off the library-scan thread so videos are not delayed.
+        if (savedInstanceState == null) {
+            val app = applicationContext
+            Thread({
+                try { com.shammapps.xama.storage.XamaStorage.writeDeviceIdentity(app, force = true) } catch (_: Exception) {}
+            }, "xama-identity").start()
         }
 
         // First run: show the USB / shop-PC setup guide before asking for media access.
@@ -290,7 +303,7 @@ class MainActivity : AppCompatActivity() {
             return
         }
         if (tab == Tab.PROFILE) bindScanAll()
-        if (hasLoadedOnce && System.currentTimeMillis() - LibraryCache.lastScanMs > 1500) {
+        if (hasLoadedOnce && System.currentTimeMillis() - LibraryCache.lastScanMs > 8000) {
             reloadAsync(force = false)
         } else if (hasLoadedOnce) {
             refreshLight()
@@ -335,6 +348,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     private var reloadQueued = false
+    private var lastWalkMs = 0L
+    private var lastWalkItems: List<LocalVideo> = emptyList()
 
     private fun rescan() {
         Toast.makeText(this, "Rescanning…", Toast.LENGTH_SHORT).show()
@@ -348,23 +363,50 @@ class MainActivity : AppCompatActivity() {
         }
         loading = true
         if (allItems.isEmpty()) render()
+        val uiEmpty = allItems.isEmpty()
+        val doWalk = force || lastWalkMs == 0L || System.currentTimeMillis() - lastWalkMs > 45_000
         loadExecutor.execute {
-            try { com.shammapps.xama.storage.XamaStorage.writeDeviceIdentity(applicationContext) } catch (_: Exception) {}
-            val items = try { repository.loadAll() } catch (_: Exception) { emptyList() }
+            val app = applicationContext
+            if (uiEmpty) {
+                val snap = com.shammapps.xama.data.LibrarySnapshot.load(app)
+                if (snap.isNotEmpty()) runOnUiThread {
+                    if (!isFinishing && !isDestroyed && allItems.isEmpty()) {
+                        LibraryCache.update(snap)
+                        applyLibrary(snap)
+                    }
+                }
+            }
+            val fast = try { repository.loadFast() } catch (_: Exception) { emptyList() }
+            val shown = repository.mergeLibrary(fast, lastWalkItems)
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                publishLibrary(shown, force)
+            }
+            val items = if (doWalk) {
+                val walked = try { repository.loadWalk() } catch (_: Exception) { emptyList() }
+                lastWalkItems = walked
+                lastWalkMs = System.currentTimeMillis()
+                repository.mergeLibrary(fast, walked)
+            } else shown
+            try { com.shammapps.xama.data.LibrarySnapshot.save(app, items) } catch (_: Exception) {}
             runOnUiThread {
                 loading = false
                 if (isFinishing || isDestroyed) return@runOnUiThread
-                val newSig = items.joinToString("|") { it.id + ":" + it.title }
-                val changed = newSig != signature || !hasLoadedOnce || force
-                hasLoadedOnce = true
-                LibraryCache.update(items)
-                if (changed) applyLibrary(items) else refreshLight()
+                publishLibrary(items, force)
                 if (reloadQueued) {
                     reloadQueued = false
                     reloadAsync(force = true)
                 }
             }
         }
+    }
+
+    private fun publishLibrary(items: List<LocalVideo>, force: Boolean) {
+        val newSig = items.joinToString("|") { it.id + ":" + it.title }
+        val changed = newSig != signature || !hasLoadedOnce || force
+        hasLoadedOnce = true
+        LibraryCache.update(items)
+        if (changed) applyLibrary(items) else refreshLight()
     }
 
     private fun applyLibrary(items: List<LocalVideo>) {

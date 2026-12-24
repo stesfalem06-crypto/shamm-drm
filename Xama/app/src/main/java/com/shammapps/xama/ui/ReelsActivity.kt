@@ -43,7 +43,8 @@ class ReelsActivity : AppCompatActivity() {
         // (e.g. process was recreated).
         videos = LibraryCache.byIds(ids)
         if (videos.isEmpty()) {
-            val all = try { VideoRepository(this).loadAll() } catch (_: Exception) { emptyList() }
+            val repo = VideoRepository(this)
+            val all = try { repo.mergeLibrary(repo.loadFast(), repo.loadWalk()) } catch (_: Exception) { emptyList() }
             val byId = all.associateBy { it.id }
             videos = ids.mapNotNull { byId[it] }
         }
