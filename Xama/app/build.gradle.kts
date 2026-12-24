@@ -11,8 +11,8 @@ android {
         applicationId = "com.shammapps.xama"
         minSdk = 24
         targetSdk = 34
-        versionCode = 14
-        versionName = "0.5.7"
+        versionCode = 15
+        versionName = "0.5.8"
     }
 
     buildTypes {

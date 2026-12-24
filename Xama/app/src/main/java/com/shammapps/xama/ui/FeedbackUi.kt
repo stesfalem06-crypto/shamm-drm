@@ -1,40 +1,50 @@
 package com.shammapps.xama.ui
 
 import android.app.Activity
-import android.graphics.Color
 import android.view.Gravity
+import android.view.LayoutInflater
 import android.view.View
+import android.view.WindowManager
+import android.view.inputmethod.EditorInfo
 import android.widget.EditText
 import android.widget.ImageButton
 import android.widget.LinearLayout
-import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
-import androidx.appcompat.app.AlertDialog
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.widget.NestedScrollView
+import com.google.android.material.bottomsheet.BottomSheetBehavior
+import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.shammapps.xama.R
 import com.shammapps.xama.data.FeedbackStore
 import com.shammapps.xama.data.LocalVideo
 
-/** Simple offline rating + comments sheet used from the player and from Reels. */
+/** TikTok-style comments sheet used from Reels and the regular player. */
 object FeedbackUi {
 
-    fun show(activity: Activity, video: LocalVideo, onChanged: (() -> Unit)? = null) {
-        val pad = Ui.dp(activity, 16)
-        val root = LinearLayout(activity).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(pad, pad, pad, pad)
-        }
-        val title = TextView(activity).apply {
-            text = video.title
-            textSize = 16f
-            setTextColor(Color.WHITE)
-        }
-        val starsRow = LinearLayout(activity).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, Ui.dp(activity, 10), 0, Ui.dp(activity, 8))
-        }
+    fun show(
+        activity: Activity,
+        video: LocalVideo,
+        onChanged: (() -> Unit)? = null,
+        onDismiss: (() -> Unit)? = null,
+    ) {
+        val dialog = BottomSheetDialog(activity)
+        val root = LayoutInflater.from(activity).inflate(R.layout.sheet_feedback, null, false)
+        val sheetHeight = (activity.resources.displayMetrics.heightPixels * 0.65f).toInt()
+        root.layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            sheetHeight,
+        )
+
+        val countText = root.findViewById<TextView>(R.id.feedbackCount)
+        val starsRow = root.findViewById<LinearLayout>(R.id.feedbackStars)
+        val commentsBox = root.findViewById<LinearLayout>(R.id.feedbackComments)
+        val scroll = root.findViewById<NestedScrollView>(R.id.feedbackScroll)
+        val input = root.findViewById<EditText>(R.id.feedbackInput)
+        val send = root.findViewById<TextView>(R.id.feedbackSend)
         val starButtons = ArrayList<ImageButton>()
+
         fun paintStars(rating: Int) {
             starButtons.forEachIndexed { i, b ->
                 val on = i < rating
@@ -42,94 +52,96 @@ object FeedbackUi {
                 b.setColorFilter(if (on) 0xFFFFC107.toInt() else 0xFFFFFFFF.toInt())
             }
         }
+
         repeat(5) { idx ->
             val b = ImageButton(activity).apply {
-                layoutParams = LinearLayout.LayoutParams(Ui.dp(activity, 44), Ui.dp(activity, 44))
-                setBackgroundColor(Color.TRANSPARENT)
+                layoutParams = LinearLayout.LayoutParams(Ui.dp(activity, 40), Ui.dp(activity, 40))
+                setBackgroundColor(0x00000000)
                 setPadding(Ui.dp(activity, 6), Ui.dp(activity, 6), Ui.dp(activity, 6), Ui.dp(activity, 6))
                 contentDescription = "${idx + 1} star"
                 setOnClickListener {
                     FeedbackStore.rate(activity, video, idx + 1)
                     paintStars(idx + 1)
                     onChanged?.invoke()
-                    Toast.makeText(activity, "Rated ${idx + 1} star${if (idx == 0) "" else "s"}", Toast.LENGTH_SHORT).show()
                 }
             }
             starButtons.add(b)
             starsRow.addView(b)
         }
-        val commentsBox = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
-        fun reloadComments() {
+
+        fun reload() {
             commentsBox.removeAllViews()
             val item = FeedbackStore.item(activity, video.id)
             paintStars(item?.rating ?: 0)
             val comments = item?.comments.orEmpty()
+            countText.text = if (comments.size == 1) "1 comment" else "${comments.size} comments"
             if (comments.isEmpty()) {
                 commentsBox.addView(TextView(activity).apply {
-                    text = "No comments yet."
+                    text = "No comments yet. Be the first."
                     setTextColor(0x99FFFFFF.toInt())
-                    textSize = 13f
+                    textSize = 14f
+                    gravity = Gravity.CENTER
+                    setPadding(0, Ui.dp(activity, 28), 0, 0)
                 })
             } else {
                 comments.asReversed().forEach { c ->
                     commentsBox.addView(TextView(activity).apply {
                         text = c.text
-                        setTextColor(Color.WHITE)
-                        textSize = 14f
-                        setPadding(0, Ui.dp(activity, 6), 0, Ui.dp(activity, 6))
+                        setTextColor(0xFFF5F5F7.toInt())
+                        textSize = 15f
+                        setPadding(0, Ui.dp(activity, 10), 0, Ui.dp(activity, 10))
                     })
                 }
             }
         }
-        val scroll = ScrollView(activity).apply {
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                Ui.dp(activity, 180),
-            )
-            addView(commentsBox)
-        }
-        val input = EditText(activity).apply {
-            hint = "Write a comment"
-            setHintTextColor(0x88FFFFFF.toInt())
-            setTextColor(Color.WHITE)
-            maxLines = 4
-        }
-        val send = TextView(activity).apply {
-            text = "Save comment"
-            setTextColor(0xFFFFC107.toInt())
-            textSize = 15f
-            setPadding(0, Ui.dp(activity, 10), 0, 0)
-            setOnClickListener {
-                val text = input.text?.toString().orEmpty()
-                if (text.isBlank()) {
-                    Toast.makeText(activity, "Write a comment first", Toast.LENGTH_SHORT).show()
-                    return@setOnClickListener
-                }
-                FeedbackStore.addComment(activity, video, text)
-                input.setText("")
-                reloadComments()
-                onChanged?.invoke()
-            }
-        }
-        root.addView(title)
-        root.addView(TextView(activity).apply {
-            text = "Tap a star to rate. Saved on this phone with the video."
-            setTextColor(0x99FFFFFF.toInt())
-            textSize = 12f
-            setPadding(0, Ui.dp(activity, 4), 0, 0)
-        })
-        root.addView(starsRow)
-        root.addView(scroll)
-        root.addView(input)
-        root.addView(send)
-        reloadComments()
 
-        AlertDialog.Builder(activity, com.google.android.material.R.style.ThemeOverlay_MaterialComponents_Dialog_Alert)
-            .setTitle("Rate and comment")
-            .setView(root)
-            .setPositiveButton("Done", null)
-            .show()
-            .window?.setBackgroundDrawableResource(R.color.bg_dark)
-        root.visibility = View.VISIBLE
+        fun submit() {
+            val text = input.text?.toString().orEmpty()
+            if (text.isBlank()) {
+                Toast.makeText(activity, "Write a comment first", Toast.LENGTH_SHORT).show()
+                return
+            }
+            FeedbackStore.addComment(activity, video, text)
+            input.setText("")
+            reload()
+            scroll.post { scroll.fullScroll(View.FOCUS_UP) }
+            onChanged?.invoke()
+        }
+
+        send.setOnClickListener { submit() }
+        input.setOnEditorActionListener { _, actionId, _ ->
+            if (actionId == EditorInfo.IME_ACTION_SEND) {
+                submit()
+                true
+            } else false
+        }
+        root.findViewById<View>(R.id.feedbackClose).setOnClickListener { dialog.dismiss() }
+        reload()
+
+        dialog.setContentView(root)
+        dialog.setCanceledOnTouchOutside(true)
+        dialog.setOnDismissListener { onDismiss?.invoke() }
+        dialog.window?.setSoftInputMode(
+            WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE or
+                WindowManager.LayoutParams.SOFT_INPUT_STATE_HIDDEN
+        )
+        dialog.setOnShowListener {
+            val sheet = dialog.findViewById<View>(com.google.android.material.R.id.design_bottom_sheet)
+            sheet?.setBackgroundResource(R.drawable.bg_feedback_sheet)
+            sheet?.layoutParams?.height = sheetHeight
+            val behavior = dialog.behavior
+            behavior.peekHeight = sheetHeight
+            behavior.skipCollapsed = true
+            behavior.isHideable = true
+            behavior.state = BottomSheetBehavior.STATE_EXPANDED
+            ViewCompat.setOnApplyWindowInsetsListener(root) { v, insets ->
+                val ime = insets.getInsets(WindowInsetsCompat.Type.ime()).bottom
+                val nav = insets.getInsets(WindowInsetsCompat.Type.navigationBars()).bottom
+                v.setPadding(0, 0, 0, maxOf(ime, nav))
+                insets
+            }
+            ViewCompat.requestApplyInsets(root)
+        }
+        dialog.show()
     }
 }
