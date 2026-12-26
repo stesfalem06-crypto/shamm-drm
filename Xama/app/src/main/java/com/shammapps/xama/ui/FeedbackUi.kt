@@ -1,9 +1,12 @@
 package com.shammapps.xama.ui
 
 import android.app.Activity
+import android.graphics.Rect
+import android.os.Build
 import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.View
+import android.view.ViewTreeObserver
 import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
 import android.widget.EditText
@@ -12,6 +15,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.widget.NestedScrollView
 import com.google.android.material.bottomsheet.BottomSheetBehavior
@@ -31,10 +35,11 @@ object FeedbackUi {
     ) {
         val dialog = BottomSheetDialog(activity)
         val root = LayoutInflater.from(activity).inflate(R.layout.sheet_feedback, null, false)
-        val sheetHeight = (activity.resources.displayMetrics.heightPixels * 0.65f).toInt()
+        val screenH = activity.resources.displayMetrics.heightPixels
+        val collapsedH = (screenH * 0.65f).toInt()
         root.layoutParams = LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT,
-            sheetHeight,
+            collapsedH,
         )
 
         val countText = root.findViewById<TextView>(R.id.feedbackCount)
@@ -120,27 +125,79 @@ object FeedbackUi {
 
         dialog.setContentView(root)
         dialog.setCanceledOnTouchOutside(true)
-        dialog.setOnDismissListener { onDismiss?.invoke() }
         dialog.window?.setSoftInputMode(
             WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE or
                 WindowManager.LayoutParams.SOFT_INPUT_STATE_HIDDEN
         )
+        if (Build.VERSION.SDK_INT >= 30) {
+            dialog.window?.let { WindowCompat.setDecorFitsSystemWindows(it, false) }
+        }
+
+        var lastKeyboard = -1
+        fun applyKeyboard(keyboard: Int, nav: Int) {
+            val lift = keyboard.coerceAtLeast(0)
+            if (lift == lastKeyboard && root.paddingBottom == maxOf(lift, nav)) return
+            lastKeyboard = lift
+            // Keep the input bar above the keyboard. When the keyboard is open,
+            // grow the sheet into the space above it so the list stays scrollable.
+            val targetH = if (lift > 0) {
+                (screenH - lift).coerceIn(collapsedH / 2, collapsedH)
+            } else collapsedH
+            root.layoutParams = root.layoutParams.apply { height = targetH }
+            root.setPadding(0, 0, 0, if (lift > 0) 0 else nav)
+            val sheet = dialog.findViewById<View>(com.google.android.material.R.id.design_bottom_sheet)
+            sheet?.layoutParams?.height = targetH
+            // Lift the whole sheet so its bottom edge sits on top of the keyboard.
+            sheet?.translationY = if (lift > 0) -lift.toFloat() else 0f
+            dialog.behavior.peekHeight = targetH
+            dialog.behavior.state = BottomSheetBehavior.STATE_EXPANDED
+            root.requestLayout()
+        }
+
+        fun keyboardFromFrame(anchor: View): Int {
+            val visible = Rect()
+            anchor.getWindowVisibleDisplayFrame(visible)
+            val full = anchor.rootView.height.takeIf { it > 0 } ?: screenH
+            val covered = (full - visible.bottom).coerceAtLeast(0)
+            return if (covered > screenH * 0.15f) covered else 0
+        }
+
+        val layoutListener = ViewTreeObserver.OnGlobalLayoutListener {
+            val decor = dialog.window?.decorView ?: return@OnGlobalLayoutListener
+            val insets = ViewCompat.getRootWindowInsets(decor)
+            val ime = if (Build.VERSION.SDK_INT >= 30) {
+                insets?.getInsets(WindowInsetsCompat.Type.ime())?.bottom ?: 0
+            } else 0
+            val nav = insets?.getInsets(WindowInsetsCompat.Type.navigationBars())?.bottom
+                ?: insets?.systemWindowInsetBottom ?: 0
+            val frame = keyboardFromFrame(decor)
+            applyKeyboard(maxOf(ime, frame), nav)
+        }
+
+        dialog.setOnDismissListener {
+            val vto = dialog.window?.decorView?.viewTreeObserver
+            if (vto?.isAlive == true) vto.removeOnGlobalLayoutListener(layoutListener)
+            onDismiss?.invoke()
+        }
         dialog.setOnShowListener {
             val sheet = dialog.findViewById<View>(com.google.android.material.R.id.design_bottom_sheet)
             sheet?.setBackgroundResource(R.drawable.bg_feedback_sheet)
-            sheet?.layoutParams?.height = sheetHeight
+            sheet?.layoutParams?.height = collapsedH
             val behavior = dialog.behavior
-            behavior.peekHeight = sheetHeight
+            behavior.peekHeight = collapsedH
             behavior.skipCollapsed = true
             behavior.isHideable = true
             behavior.state = BottomSheetBehavior.STATE_EXPANDED
-            ViewCompat.setOnApplyWindowInsetsListener(root) { v, insets ->
-                val ime = insets.getInsets(WindowInsetsCompat.Type.ime()).bottom
+            val decor = dialog.window?.decorView ?: root
+            ViewCompat.setOnApplyWindowInsetsListener(decor) { _, insets ->
+                val ime = if (Build.VERSION.SDK_INT >= 30) insets.getInsets(WindowInsetsCompat.Type.ime()).bottom else 0
                 val nav = insets.getInsets(WindowInsetsCompat.Type.navigationBars()).bottom
-                v.setPadding(0, 0, 0, maxOf(ime, nav))
+                applyKeyboard(maxOf(ime, keyboardFromFrame(decor)), nav)
                 insets
             }
-            ViewCompat.requestApplyInsets(root)
+            decor.viewTreeObserver.addOnGlobalLayoutListener(layoutListener)
+            ViewCompat.requestApplyInsets(decor)
+            applyKeyboard(0, 0)
         }
         dialog.show()
     }

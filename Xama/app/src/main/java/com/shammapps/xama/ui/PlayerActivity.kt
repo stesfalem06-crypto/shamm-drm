@@ -843,7 +843,7 @@ class PlayerActivity : AppCompatActivity() {
         }
         val rating = com.shammapps.xama.data.FeedbackStore.item(this, item.id)?.rating ?: 0
         findViewById<ImageButton>(R.id.btnRate)?.apply {
-            setImageResource(if (rating > 0) R.drawable.ic_star else R.drawable.ic_star_outline)
+            setImageResource(R.drawable.ic_comment)
             setColorFilter(if (rating > 0) 0xFFFFC107.toInt() else 0xFFFFFFFF.toInt())
             setOnClickListener { FeedbackUi.show(this@PlayerActivity, item, { bindMarks(item) }) { hideSystemBars() } }
         }
@@ -1601,7 +1601,7 @@ class PlayerActivity : AppCompatActivity() {
         }
         sheet.add("Screen rotation", R.drawable.ic_rotate, rotation.label) { showRotationSheet() }
         if (supportsPip()) sheet.add("Picture-in-picture", R.drawable.ic_pip) { enterPip(silent = false) }
-        sheet.add("Rate and comment", R.drawable.ic_star) {
+        sheet.add("Rate and comment", R.drawable.ic_comment) {
             current?.let { FeedbackUi.show(this, it, { bindMarks(it) }) { hideSystemBars() } }
         }
         sheet.add("Lock controls", R.drawable.ic_lock) { setLocked(true) }

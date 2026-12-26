@@ -236,8 +236,8 @@
         <ImageButton android:id="@+id/reelRate" android:layout_width="52dp" android:layout_height="52dp"
             android:layout_marginTop="10dp" android:padding="11dp" android:scaleType="fitCenter"
             android:background="?attr/selectableItemBackgroundBorderless"
-            android:src="@drawable/ic_star_outline" app:tint="#FFFFFF" android:contentDescription="Rate and comment"/>
-        <TextView android:id="@+id/reelRateLabel" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Rate"
+            android:src="@drawable/ic_comment" app:tint="#FFFFFF" android:contentDescription="Comments"/>
+        <TextView android:id="@+id/reelRateLabel" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Comment"
             android:textColor="#FFFFFF" android:textSize="11sp" android:shadowColor="#99000000" android:shadowRadius="4"/>
         <ImageButton android:id="@+id/reelSliders" android:layout_width="52dp" android:layout_height="52dp"
             android:layout_marginTop="10dp" android:padding="13dp" android:scaleType="fitCenter"

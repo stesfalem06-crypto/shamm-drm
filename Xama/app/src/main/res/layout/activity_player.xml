@@ -163,7 +163,7 @@
             <ImageButton android:id="@+id/btnFav" style="@style/PlayerIconButton"
                 android:src="@drawable/ic_bookmark_outline" android:contentDescription="Add to favorites"/>
             <ImageButton android:id="@+id/btnRate" style="@style/PlayerIconButton"
-                android:src="@drawable/ic_star_outline" android:contentDescription="Rate and comment"/>
+                android:src="@drawable/ic_comment" android:contentDescription="Comments"/>
             <ImageButton android:id="@+id/btnBackgroundPlay" style="@style/PlayerIconButton"
                 android:src="@drawable/ic_headset" android:contentDescription="Play in background"/>
             <ImageButton android:id="@+id/btnAudioTrack" style="@style/PlayerIconButton"
