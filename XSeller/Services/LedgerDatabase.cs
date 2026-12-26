@@ -86,6 +86,36 @@ public class LedgerDatabase
             """;
         idx.ExecuteNonQuery();
         LedgerChain.Backfill(conn);
+        // Ratings/comments collected from phones. Same DB file, so hidden backups cover them.
+        var fb = conn.CreateCommand();
+        fb.CommandText = """
+            CREATE TABLE IF NOT EXISTS feedback_ratings (
+                DeviceId TEXT NOT NULL,
+                VideoId TEXT NOT NULL,
+                DeviceModel TEXT NOT NULL DEFAULT '',
+                FileName TEXT NOT NULL DEFAULT '',
+                Title TEXT NOT NULL DEFAULT '',
+                Rating INTEGER NOT NULL DEFAULT 0,
+                RatedAtUtc TEXT NOT NULL DEFAULT '',
+                Liked INTEGER NOT NULL DEFAULT 0,
+                Favorite INTEGER NOT NULL DEFAULT 0,
+                SyncedAtUtc TEXT NOT NULL DEFAULT '',
+                PRIMARY KEY (DeviceId, VideoId)
+            );
+            CREATE TABLE IF NOT EXISTS feedback_comments (
+                DeviceId TEXT NOT NULL,
+                CommentId TEXT NOT NULL,
+                DeviceModel TEXT NOT NULL DEFAULT '',
+                VideoId TEXT NOT NULL DEFAULT '',
+                FileName TEXT NOT NULL DEFAULT '',
+                Title TEXT NOT NULL DEFAULT '',
+                Text TEXT NOT NULL DEFAULT '',
+                CreatedAtUtc TEXT NOT NULL DEFAULT '',
+                SyncedAtUtc TEXT NOT NULL DEFAULT '',
+                PRIMARY KEY (DeviceId, CommentId)
+            );
+            """;
+        fb.ExecuteNonQuery();
     }
 
     public string ConnectionString => _connString;

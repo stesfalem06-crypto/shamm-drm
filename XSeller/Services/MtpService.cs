@@ -328,6 +328,26 @@ public sealed class MtpService : IDisposable
             return ok;
         });
 
+    /// <summary>Read Xama's ratings/comments file. Null when the phone has none yet.</summary>
+    public string? ReadFeedbackJson(string id) =>
+        WithDevice(id, (dev, root) =>
+        {
+            foreach (var rel in FeedbackFormat.PhoneCandidates)
+            {
+                var path = Join(root, rel);
+                try
+                {
+                    if (!dev.FileExists(path)) continue;
+                    using var ms = new MemoryStream();
+                    dev.DownloadFile(path, ms);
+                    var json = Encoding.UTF8.GetString(ms.ToArray()).TrimStart('\uFEFF');
+                    if (!string.IsNullOrWhiteSpace(json)) return json;
+                }
+                catch (Exception ex) { AdbService.Log($"feedback file {rel}: {ex.Message}"); }
+            }
+            return (string?)null;
+        });
+
     /// <summary>Read Xama's device-id file. Null when Xama hasn't written it yet.</summary>
     public XamaDeviceFile? ReadDeviceFile(string id) =>
         WithDevice(id, (dev, root) =>
