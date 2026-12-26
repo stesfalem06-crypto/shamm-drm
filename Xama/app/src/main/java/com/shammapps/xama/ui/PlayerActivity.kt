@@ -961,7 +961,7 @@ class PlayerActivity : AppCompatActivity() {
             PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND ->
                 "File not found" to "This file was moved or deleted. Try rescanning your library."
             PlaybackException.ERROR_CODE_IO_NO_PERMISSION ->
-                "No access" to "Xama doesn't have permission to read this file."
+                "No access" to "X Player doesn't have permission to read this file."
             PlaybackException.ERROR_CODE_DECODER_INIT_FAILED,
             PlaybackException.ERROR_CODE_DECODER_QUERY_FAILED,
             PlaybackException.ERROR_CODE_DECODING_FAILED,

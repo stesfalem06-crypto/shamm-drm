@@ -152,10 +152,10 @@ class MainActivity : AppCompatActivity() {
         setContentView(R.layout.activity_main)
         repository = VideoRepository(this)
         gridMode = prefs.getBoolean("grid_mode", false)
-        sort = Sort.values().getOrElse(prefs.getInt("sort", Sort.DATE.ordinal)) { Sort.DATE }
-        sortDescending = prefs.getBoolean("sort_desc", true)
-        reelsByFolder = prefs.getBoolean("reels_by_folder", false)
-        musicByFolder = prefs.getBoolean("music_by_folder", false)
+        sort = Sort.values().getOrElse(prefs.getInt("sort", Sort.NAME.ordinal)) { Sort.NAME }
+        sortDescending = prefs.getBoolean("sort_desc", false)
+        reelsByFolder = prefs.getBoolean("reels_by_folder", true)
+        musicByFolder = prefs.getBoolean("music_by_folder", true)
         videosByFolder = prefs.getBoolean("videos_by_folder", true)
 
         savedInstanceState?.let { s ->
@@ -274,12 +274,8 @@ class MainActivity : AppCompatActivity() {
             }, "xama-identity").start()
         }
 
-        // First run: show the USB / shop-PC setup guide before asking for media access.
-        if (savedInstanceState == null && !OnboardingActivity.isDone(this)) {
-            startActivity(Intent(this, OnboardingActivity::class.java))
-        } else {
-            startScan()
-        }
+        // First launch opens the library. Shop-PC setup stays available from Me / More.
+        startScan()
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -299,7 +295,7 @@ class MainActivity : AppCompatActivity() {
         bindPass()
         startPassWatch()
         if (!scanStarted) {
-            if (OnboardingActivity.isDone(this)) startScan()
+            startScan()
             return
         }
         if (tab == Tab.PROFILE) bindScanAll()
@@ -543,7 +539,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showMoreSheet() {
-        OptionSheet(this, "Xama")
+        OptionSheet(this, getString(R.string.app_name))
             .add("Refresh", R.drawable.ic_refresh) { rescan() }
             .add(
                 if (isVideoListScreen()) (if (cardsFor()) "List view" else "Thumbnails view")
@@ -565,19 +561,20 @@ class MainActivity : AppCompatActivity() {
         return (w / 170).coerceIn(2, 6)
     }
 
-    private fun sortVideos(list: List<LocalVideo>): List<LocalVideo> {
-        val sorted = when (sort) {
-            Sort.NAME -> list.sortedBy { it.title.lowercase() }
-            Sort.DATE -> list.sortedBy { it.dateAddedSec }
-            Sort.SIZE -> list.sortedBy { it.sizeBytes }
-            Sort.LENGTH -> list.sortedBy { it.durationMs }
-        }
-        return if (sortDescending) sorted.reversed() else sorted
-    }
+    private fun sortVideos(list: List<LocalVideo>): List<LocalVideo> =
+        com.shammapps.xama.data.LibrarySort.videos(
+            list,
+            byName = sort == Sort.NAME,
+            date = sort == Sort.DATE,
+            size = sort == Sort.SIZE,
+            descending = sortDescending,
+        )
 
     private fun sortFolders(list: List<VideoFolder>): List<VideoFolder> {
         val sorted = when (sort) {
-            Sort.NAME -> list.sortedBy { it.name.lowercase() }
+            Sort.NAME -> list.sortedWith { a, b ->
+                com.shammapps.xama.data.LibrarySort.compareNames(a.name, b.name)
+            }
             Sort.DATE -> list.sortedBy { f -> f.videos.maxOfOrNull { it.dateAddedSec } ?: 0L }
             Sort.SIZE -> list.sortedBy { f -> f.videos.sumOf { it.sizeBytes } }
             Sort.LENGTH -> list.sortedBy { it.videoCount }
@@ -688,7 +685,7 @@ class MainActivity : AppCompatActivity() {
         val days = pass?.daysLeft() ?: 0
         val title: String; val sub: String; val badge: String
         when (st) {
-            com.shammapps.xama.pass.WeeklyPass.State.NONE -> { title = "No pass"; sub = "Get a weekly pass at your Xama shop"; badge = "No pass" }
+            com.shammapps.xama.pass.WeeklyPass.State.NONE -> { title = "No pass"; sub = "Get a weekly pass at your shop"; badge = "No pass" }
             com.shammapps.xama.pass.WeeklyPass.State.REMOVED -> { title = "Pass removed, ask at ${pass!!.shopName}"; sub = "This phone was removed from the weekly pass"; badge = "No pass" }
             com.shammapps.xama.pass.WeeklyPass.State.EXPIRED -> { title = "Expired, renew at ${pass!!.shopName}"; sub = "Expired ${df.format(java.util.Date(pass.expiryMs))}"; badge = "Expired" }
             else -> {
@@ -754,17 +751,19 @@ class MainActivity : AppCompatActivity() {
             list.visibility = View.VISIBLE
             when (tab) {
                 Tab.MUSIC -> {
+                    val sorted = sortVideos(items)
                     list.layoutManager = LinearLayoutManager(this)
-                    list.adapter = AudioAdapter(items, controller?.currentMediaItem?.mediaId, ::showItemSheet) { index, shuffle ->
-                        AudioPlayerActivity.start(this, items, index, shuffle)
+                    list.adapter = AudioAdapter(sorted, controller?.currentMediaItem?.mediaId, ::showItemSheet) { index, shuffle ->
+                        AudioPlayerActivity.start(this, sorted, index, shuffle)
                     }
                 }
                 Tab.REELS -> {
                     val cards = cardsFor("reels")
                     list.layoutManager = if (cards) GridLayoutManager(this, cardSpan()) else LinearLayoutManager(this)
-                    list.adapter = MxVideoAdapter(items, cards, watched, ::showItemSheet) { v -> openReels(items, v) }
+                    val sorted = sortVideos(items)
+                    list.adapter = MxVideoAdapter(sorted, cards, watched, ::showItemSheet) { v -> openReels(sorted, v) }
                 }
-                else -> showVideos(list, items, watched, false)
+                else -> showVideos(list, sortVideos(items), watched, false)
             }
             if (animate) animateList(list)
             return
@@ -908,7 +907,7 @@ class MainActivity : AppCompatActivity() {
         if (missing.isNotEmpty() && t != Tab.PROTECTED) {
             return Empty(
                 R.drawable.ic_lock_open, "Allow access to your media",
-                "Xama needs permission to show the videos and music stored on this phone.",
+                "X Player needs permission to show the videos and music stored on this phone.",
                 "Allow access"
             ) { requestOrOpenSettings(missing) }
         }
@@ -956,7 +955,7 @@ class MainActivity : AppCompatActivity() {
     /** Feed order: portrait videos first, then the rest. */
     /** Reels = vertical (portrait) videos only. */
     private fun reelsFeed(source: List<LocalVideo>): List<LocalVideo> =
-        source.filter { !it.isAudio && !it.isPdf && it.isVertical }
+        sortVideos(source.filter { !it.isAudio && !it.isPdf && it.isVertical })
 
     private fun reelsFolders(): List<VideoFolder> = folders.mapNotNull { f ->
         val v = f.videos.filter { it.isVertical && !it.isAudio && !it.isPdf }
@@ -1065,7 +1064,7 @@ class MainActivity : AppCompatActivity() {
         val on = com.shammapps.xama.player.BackgroundPlay.continueOnLeave(this)
         findViewById<com.google.android.material.materialswitch.MaterialSwitch>(R.id.bgContinueSwitch).isChecked = on
         findViewById<TextView>(R.id.bgContinueValue).text =
-            if (on) "On · videos keep playing as audio when you leave Xama" else "Off · video pauses when you leave"
+            if (on) "On · videos keep playing as audio when you leave X Player" else "Off · video pauses when you leave"
     }
 
     private fun bindScanAll() {
@@ -1088,8 +1087,8 @@ class MainActivity : AppCompatActivity() {
         com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
             .setTitle("Show every video on this phone")
             .setMessage(
-                "To list videos and music in every folder, including the SD card, Xama needs " +
-                    "“All files access”. On the next screen, switch it on for Xama, then come back."
+                "To list videos and music in every folder, including the SD card, X Player needs " +
+                    "“All files access”. On the next screen, switch it on for X Player, then come back."
             )
             .setPositiveButton("Open settings") { _, _ ->
                 try {
@@ -1114,7 +1113,7 @@ class MainActivity : AppCompatActivity() {
         com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
             .setTitle("Scan all folders")
             .setMessage(
-                "Xama will look through every folder on this phone and on the SD card, including " +
+                "X Player will look through every folder on this phone and on the SD card, including " +
                     "hidden folders and Android/media, for videos and music.\n\n" +
                     "This needs “All files access”. Note: on Android 11 and newer, Android/data " +
                     "is blocked for all apps and can't be scanned."

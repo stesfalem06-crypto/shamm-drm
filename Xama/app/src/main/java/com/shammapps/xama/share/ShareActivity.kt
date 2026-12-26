@@ -84,7 +84,7 @@ class ShareActivity : AppCompatActivity() {
 
     private val scan = registerForActivityResult(ScanContract()) { r ->
         val txt = r.contents ?: return@registerForActivityResult
-        runCatching { JSONObject(txt) }.getOrNull()?.let { connectFromQr(it) } ?: setStatus("That QR code isn't a Xama share code.")
+        runCatching { JSONObject(txt) }.getOrNull()?.let { connectFromQr(it) } ?: setStatus("That QR code isn't an X Player share code.")
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -250,7 +250,7 @@ class ShareActivity : AppCompatActivity() {
             .put("t", if (wpa3) "wpa3" else "wpa2").put("h", ip ?: "").put("o", ShareProto.PORT).put("c", code).put("d", myId)
         qr.setImageBitmap(qrBitmap(payload.toString(), dp(260)))
         codeText.text = buildString {
-            append("On the other phone: Me → Receive from nearby Xama → Scan QR.\n")
+            append("On the other phone: Me → Receive from nearby X Player → Scan QR.\n")
             if (ssid.isNotEmpty()) append("Hotspot: $ssid\nPassword: $pass\n") else append("Same Wi-Fi mode\n")
             append("Address: ${ip ?: "?"}\nPairing code: $code")
         }
@@ -276,7 +276,7 @@ class ShareActivity : AppCompatActivity() {
 
     // ------------------------------------------------------------------ RECEIVE
     private fun buildReceive() {
-        text("Receive from nearby Xama", 22f, true)
+        text("Receive from nearby X Player", 22f, true)
         text("Works without internet. On the sending phone choose “Share nearby” on a video or song, then scan its QR code here.\n" +
             "Protected movies arrive only if both phones are in the same family group registered at the shop.", 13f, color = 0xFFB0B0B0.toInt())
         button("Scan QR code") {

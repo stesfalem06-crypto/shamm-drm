@@ -63,7 +63,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="6dp"
                 android:textSize="14sp"
-                android:text="Tap “Set up now” once and allow everything Xama asks for. Then, at the shop:"/>
+                android:text="Tap “Set up now” once and allow everything X Player asks for. Then, at the shop:"/>
 
             <TextView
                 android:layout_width="match_parent"

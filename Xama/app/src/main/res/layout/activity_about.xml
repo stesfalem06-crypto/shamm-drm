@@ -59,11 +59,10 @@
                     android:elevation="6dp"
                     android:background="@drawable/avatar_circle">
                     <ImageView
-                        android:layout_width="40dp"
-                        android:layout_height="40dp"
+                        android:layout_width="72dp"
+                        android:layout_height="72dp"
                         android:layout_gravity="center"
-                        android:layout_marginStart="4dp"
-                        android:src="@drawable/ic_play"
+                        android:src="@drawable/x_player_logo"
                         android:importantForAccessibility="no"/>
                 </FrameLayout>
             </FrameLayout>
@@ -74,7 +73,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="20dp"
                 android:textSize="32sp"
-                android:text="Xama"/>
+                android:text="@string/app_name"/>
             <TextView
                 style="@style/Text.Caption"
                 android:layout_width="wrap_content"

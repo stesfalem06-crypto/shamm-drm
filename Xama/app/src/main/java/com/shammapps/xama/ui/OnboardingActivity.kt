@@ -137,10 +137,10 @@ class OnboardingActivity : AppCompatActivity() {
         MaterialAlertDialogBuilder(this)
             .setTitle("Allow access to all files")
             .setMessage(
-                "Xama needs “All files access” so it can pick up the videos the shop PC copies " +
+                "X Player needs “All files access” so it can pick up the videos the shop PC copies " +
                     "into Download and Android/media, and list every video and song on this phone " +
                     "and on the SD card.\n\n" +
-                    "On the next screen, switch on “Allow access to manage all files” for Xama, then come back."
+                    "On the next screen, switch on “Allow access to manage all files” for X Player, then come back."
             )
             .setPositiveButton("Open settings") { _, _ -> openAllFilesSettings() }
             .setNegativeButton("Not now") { _, _ -> refreshStatus() }
@@ -158,7 +158,7 @@ class OnboardingActivity : AppCompatActivity() {
             try {
                 startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
             } catch (_: Exception) {
-                Toast.makeText(this, "Open Settings > Apps > Xama > Files and media manually.", Toast.LENGTH_LONG).show()
+                Toast.makeText(this, "Open Settings > Apps > X Player > Files and media manually.", Toast.LENGTH_LONG).show()
             }
         }
     }

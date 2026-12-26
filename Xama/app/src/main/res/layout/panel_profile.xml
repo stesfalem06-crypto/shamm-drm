@@ -27,11 +27,10 @@
                 android:layout_height="64dp"
                 android:background="@drawable/avatar_circle">
                 <ImageView
-                    android:layout_width="30dp"
-                    android:layout_height="30dp"
+                    android:layout_width="56dp"
+                    android:layout_height="56dp"
                     android:layout_gravity="center"
-                    android:layout_marginStart="3dp"
-                    android:src="@drawable/ic_play"
+                    android:src="@drawable/x_player_logo"
                     android:importantForAccessibility="no"/>
             </FrameLayout>
             <LinearLayout
@@ -45,7 +44,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:textSize="20sp"
-                    android:text="Xama"/>
+                    android:text="@string/app_name"/>
                 <TextView
                     style="@style/Text.Caption"
                     android:layout_width="wrap_content"
@@ -222,7 +221,7 @@
                         android:src="@drawable/ic_wifi_share" app:tint="@color/accent" android:importantForAccessibility="no"/>
                 </FrameLayout>
                 <TextView style="@style/Text.Body" android:layout_width="0dp" android:layout_height="wrap_content"
-                    android:layout_weight="1" android:layout_marginStart="14dp" android:text="Receive from nearby Xama (offline)"/>
+                    android:layout_weight="1" android:layout_marginStart="14dp" android:text="Receive from nearby X Player (offline)"/>
                 <ImageView android:layout_width="20dp" android:layout_height="20dp" android:src="@drawable/ic_chevron_right"
                     app:tint="@color/text_muted" android:importantForAccessibility="no"/>
             </LinearLayout>
@@ -261,7 +260,7 @@
                         android:src="@drawable/ic_info" app:tint="@color/accent" android:importantForAccessibility="no"/>
                 </FrameLayout>
                 <TextView style="@style/Text.Body" android:layout_width="0dp" android:layout_height="wrap_content"
-                    android:layout_weight="1" android:layout_marginStart="14dp" android:text="About Xama"/>
+                    android:layout_weight="1" android:layout_marginStart="14dp" android:text="About X Player"/>
                 <ImageView android:layout_width="20dp" android:layout_height="20dp" android:src="@drawable/ic_chevron_right"
                     app:tint="@color/text_muted" android:importantForAccessibility="no"/>
             </LinearLayout>
