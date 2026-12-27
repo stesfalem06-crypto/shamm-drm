@@ -126,6 +126,10 @@ class AudioPlayerActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        val privateIds = intent.getStringArrayListExtra(EXTRA_IDS).orEmpty()
+        if (privateIds.any { it in com.shammapps.xama.privatefolder.PrivateStore.hiddenIds(this) }) {
+            com.shammapps.xama.security.SecurityGuard.enableScreenshotProtection(this)
+        }
         setContentView(R.layout.activity_audio_player)
         art = findViewById(R.id.audioArt)
         backdrop = findViewById(R.id.audioBackdrop)
@@ -226,7 +230,7 @@ class AudioPlayerActivity : AppCompatActivity() {
         val queueIntent = pendingQueue ?: return
         pendingQueue = null
         val ids = queueIntent.getStringArrayListExtra(EXTRA_IDS) ?: return
-        val tracks = LibraryCache.byIds(ids)
+        val tracks = LibraryCache.byIds(ids).ifEmpty { com.shammapps.xama.privatefolder.PrivatePlayback.byIds(ids) }
         val items = tracks.mapNotNull { toMediaItem(it) }
         if (items.isEmpty()) {
             Toast.makeText(this, "Couldn't open this track", Toast.LENGTH_SHORT).show()

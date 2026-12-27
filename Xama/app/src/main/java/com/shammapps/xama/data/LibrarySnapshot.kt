@@ -15,7 +15,10 @@ object LibrarySnapshot {
         val f = File(context.filesDir, FILE)
         if (!f.exists() || f.length() == 0L) return emptyList()
         return try {
-            gson.fromJson<List<LocalVideo>>(f.readText(), type).orEmpty()
+            com.shammapps.xama.privatefolder.PrivateStore.filterPublic(
+                context,
+                gson.fromJson<List<LocalVideo>>(f.readText(), type).orEmpty(),
+            )
         } catch (_: Exception) {
             emptyList()
         }

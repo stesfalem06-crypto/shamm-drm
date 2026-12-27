@@ -26,6 +26,7 @@ class LibraryPathsTest {
         assertTrue(LibraryPaths.shouldSkipDir("/storage/emulated/0/Android/data", "data"))
         assertTrue(LibraryPaths.shouldSkipDir("/storage/ABCD-1234/Android/obb/foo", "foo"))
         assertTrue(LibraryPaths.shouldSkipDir("/storage/emulated/0/DCIM/.thumbnails", ".thumbnails"))
+        assertTrue(LibraryPaths.shouldSkipDir("/storage/emulated/0/Android/data/com.shammapps.xama/files/private_vault", "private_vault"))
         assertFalse(LibraryPaths.shouldSkipDir("/storage/emulated/0/DCIM/Camera", "Camera"))
         assertFalse(LibraryPaths.shouldSkipDir("/storage/ABCD-1234/Movies", "Movies"))
         assertFalse(LibraryPaths.shouldSkipDir("/storage/emulated/0/Android/media/com.whatsapp", "com.whatsapp"))

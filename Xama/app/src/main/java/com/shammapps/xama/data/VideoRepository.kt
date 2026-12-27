@@ -25,7 +25,8 @@ class VideoRepository(private val context: Context) {
      * folder (e.g. Movies/Xama) and therefore show up again via MediaStore; those
      * duplicates are collapsed by file name + size (or by resolved path).
      */
-    fun loadAll(): List<LocalVideo> = mergeLibrary(loadFast(), loadWalk())
+    fun loadAll(): List<LocalVideo> =
+        com.shammapps.xama.privatefolder.PrivateStore.filterPublic(context, mergeLibrary(loadFast(), loadWalk()))
 
     /**
      * Fast path: MediaStore + shop folders + protected packages.
@@ -33,13 +34,16 @@ class VideoRepository(private val context: Context) {
      */
     fun loadFast(): List<LocalVideo> {
         try { XamaStorage.importMediaIncoming(context) } catch (_: Exception) {}
-        return mergeLibrary(
-            loadIncoming(),
-            loadDeviceVideos(),
-            loadDeviceAudio(),
-            loadMediaStoreFiles(),
-            loadAppPlain(),
-            loadXamaPublicFolders(),
+        return com.shammapps.xama.privatefolder.PrivateStore.filterPublic(
+            context,
+            mergeLibrary(
+                loadIncoming(),
+                loadDeviceVideos(),
+                loadDeviceAudio(),
+                loadMediaStoreFiles(),
+                loadAppPlain(),
+                loadXamaPublicFolders(),
+            ),
         )
     }
 
@@ -47,7 +51,10 @@ class VideoRepository(private val context: Context) {
     fun loadWalk(): List<LocalVideo> {
         if (!XamaStorage.canWalkStorage(context)) return emptyList()
         return try {
-            walkStorage(full = XamaStorage.scanAllEnabled(context))
+            com.shammapps.xama.privatefolder.PrivateStore.filterPublic(
+                context,
+                walkStorage(full = XamaStorage.scanAllEnabled(context)),
+            )
         } catch (_: Throwable) {
             emptyList()
         }

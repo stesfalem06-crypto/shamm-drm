@@ -41,12 +41,16 @@ class ReelsActivity : AppCompatActivity() {
 
         // Use the library snapshot from the main screen; rescan only if it's gone
         // (e.g. process was recreated).
-        videos = LibraryCache.byIds(ids)
+        videos = LibraryCache.byIds(ids).ifEmpty { com.shammapps.xama.privatefolder.PrivatePlayback.byIds(ids) }
         if (videos.isEmpty()) {
             val repo = VideoRepository(this)
             val all = try { repo.mergeLibrary(repo.loadFast(), repo.loadWalk()) } catch (_: Exception) { emptyList() }
             val byId = all.associateBy { it.id }
             videos = ids.mapNotNull { byId[it] }
+        }
+        if (videos.isEmpty()) {
+            val privateById = com.shammapps.xama.privatefolder.PrivateStore.asVideos(this).associateBy { it.id }
+            videos = ids.mapNotNull { privateById[it] }
         }
 
         if (videos.isEmpty()) {
@@ -54,7 +58,7 @@ class ReelsActivity : AppCompatActivity() {
             return
         }
 
-        if (videos.any { it.isEncrypted }) {
+        if (videos.any { it.isEncrypted } || intent.getBooleanExtra(PrivateFolderActivity.EXTRA_PRIVATE, false)) {
             SecurityGuard.enableScreenshotProtection(this)
             if (SecurityGuard.isEnvironmentCompromised(this)) {
                 Toast.makeText(this, "This device can't play protected videos.", Toast.LENGTH_LONG).show()

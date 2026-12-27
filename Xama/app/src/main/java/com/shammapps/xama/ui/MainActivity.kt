@@ -206,6 +206,8 @@ class MainActivity : AppCompatActivity() {
         findViewById<View>(R.id.btnViewMode).setOnClickListener { toggleViewMode() }
         findViewById<View>(R.id.btnSort).setOnClickListener { showSortSheet() }
         findViewById<View>(R.id.btnMore).setOnClickListener { showMoreSheet() }
+        findViewById<View>(R.id.btnPrivate).setOnClickListener { openPrivateFolder() }
+        findViewById<View>(R.id.rowPrivate).setOnClickListener { openPrivateFolder() }
         findViewById<View>(R.id.btnBackFolder).setOnClickListener { onBackPressedDispatcher.onBackPressed() }
 
         findViewById<View>(R.id.navVideos).setOnClickListener { switchTab(Tab.VIDEOS) }
@@ -299,7 +301,10 @@ class MainActivity : AppCompatActivity() {
             return
         }
         if (tab == Tab.PROFILE) bindScanAll()
-        if (hasLoadedOnce && System.currentTimeMillis() - LibraryCache.lastScanMs > 8000) {
+        if (com.shammapps.xama.privatefolder.PrivateStore.libraryDirty) {
+            com.shammapps.xama.privatefolder.PrivateStore.libraryDirty = false
+            reloadAsync(force = true)
+        } else if (hasLoadedOnce && System.currentTimeMillis() - LibraryCache.lastScanMs > 8000) {
             reloadAsync(force = false)
         } else if (hasLoadedOnce) {
             refreshLight()
@@ -398,11 +403,12 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun publishLibrary(items: List<LocalVideo>, force: Boolean) {
-        val newSig = items.joinToString("|") { it.id + ":" + it.title }
+        val publicItems = com.shammapps.xama.privatefolder.PrivateStore.filterPublic(this, items)
+        val newSig = publicItems.joinToString("|") { it.id + ":" + it.title }
         val changed = newSig != signature || !hasLoadedOnce || force
         hasLoadedOnce = true
-        LibraryCache.update(items)
-        if (changed) applyLibrary(items) else refreshLight()
+        LibraryCache.update(publicItems)
+        if (changed) applyLibrary(publicItems) else refreshLight()
     }
 
     private fun applyLibrary(items: List<LocalVideo>) {
@@ -547,6 +553,7 @@ class MainActivity : AppCompatActivity() {
                 R.drawable.ic_grid
             ) { toggleViewMode() }
             .add("Connect to shop PC (USB setup)", R.drawable.ic_usb) { openUsbSetup() }
+            .add("Private Folder", R.drawable.ic_lock) { openPrivateFolder() }
             .add("About", R.drawable.ic_info) { openAbout() }
             .show()
     }
@@ -1031,6 +1038,20 @@ class MainActivity : AppCompatActivity() {
         sheet.add(if (fav) "Remove from Favorites" else "Add to Favorites", if (fav) R.drawable.ic_bookmark else R.drawable.ic_bookmark_outline) {
             F.toggle(this, F.FAV, v.id); render()
         }
+        sheet.add("Move to Private Folder", R.drawable.ic_lock) {
+            if (!com.shammapps.xama.privatefolder.PrivateStore.isConfigured(this)) {
+                Toast.makeText(this, "Open Private Folder and create a PIN first", Toast.LENGTH_SHORT).show()
+                openPrivateFolder()
+                return@add
+            }
+            Thread {
+                val ok = com.shammapps.xama.privatefolder.PrivateStore.hide(this, v)
+                runOnUiThread {
+                    Toast.makeText(this, if (ok) "Moved to Private Folder" else "Could not move that file", Toast.LENGTH_SHORT).show()
+                    if (ok) reloadAsync(force = true)
+                }
+            }.start()
+        }
         if (!v.isPdf || v.isEncrypted) sheet.add("Share nearby (offline)", R.drawable.ic_wifi_share) {
             com.shammapps.xama.share.ShareActivity.send(this, listOf(v))
         }
@@ -1135,6 +1156,10 @@ class MainActivity : AppCompatActivity() {
             }
             .setNegativeButton("Cancel", null)
             .show()
+    }
+
+    private fun openPrivateFolder() {
+        startActivity(Intent(this, PrivateFolderActivity::class.java))
     }
 
     private fun openVideo(video: LocalVideo, context: List<LocalVideo>) {

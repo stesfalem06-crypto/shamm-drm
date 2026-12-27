@@ -32,6 +32,7 @@ object LibraryPaths {
     /** True for junk / OS folders that never hold the user's videos. */
     fun shouldSkipDir(absolutePath: String, dirName: String): Boolean {
         if (dirName in SKIP_DIR_NAMES) return true
+        if (dirName == "private_vault") return true
         val p = absolutePath.replace('\\', '/')
         if (p.endsWith("/Android/data") || p.contains("/Android/data/")) return true
         if (p.endsWith("/Android/obb") || p.contains("/Android/obb/")) return true

@@ -95,6 +95,11 @@
             android:exported="false"/>
 
         <activity
+            android:name=".ui.PrivateFolderActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"/>
+
+        <activity
             android:name=".ui.ReelsActivity"
             android:exported="false"
             android:screenOrientation="portrait"/>

@@ -335,7 +335,7 @@ class PlayerActivity : AppCompatActivity() {
 
         // Protected content: block screenshots / screen recording for this screen and
         // refuse to start on emulators (same checks as before).
-        if (playlist.any { it.isEncrypted }) {
+        if (playlist.any { it.isEncrypted } || intent.getBooleanExtra(PrivateFolderActivity.EXTRA_PRIVATE, false)) {
             SecurityGuard.enableScreenshotProtection(this)
         }
         if (current?.isEncrypted == true && SecurityGuard.isEnvironmentCompromised(this)) {
@@ -513,7 +513,9 @@ class PlayerActivity : AppCompatActivity() {
         val videoId = intent.getStringExtra(MainActivity.EXTRA_VIDEO_ID) ?: ""
 
         val ids = intent.getStringArrayListExtra(EXTRA_PLAYLIST_IDS) ?: arrayListOf()
-        val list = LibraryCache.byIds(ids).filter { !it.isAudio }
+        val list = LibraryCache.byIds(ids).filter { !it.isAudio }.ifEmpty {
+            com.shammapps.xama.privatefolder.PrivatePlayback.byIds(ids).filter { !it.isAudio }
+        }
         val pos = list.indexOfFirst { it.id == videoId }
         if (videoId.isNotBlank() && pos >= 0) {
             index = pos
@@ -1603,6 +1605,22 @@ class PlayerActivity : AppCompatActivity() {
         if (supportsPip()) sheet.add("Picture-in-picture", R.drawable.ic_pip) { enterPip(silent = false) }
         sheet.add("Rate and comment", R.drawable.ic_comment) {
             current?.let { FeedbackUi.show(this, it, { bindMarks(it) }) { hideSystemBars() } }
+        }
+        if (!intent.getBooleanExtra(PrivateFolderActivity.EXTRA_PRIVATE, false)) {
+            sheet.add("Move to Private Folder", R.drawable.ic_lock) {
+                val item = current ?: return@add
+                if (!com.shammapps.xama.privatefolder.PrivateStore.isConfigured(this)) {
+                    Toast.makeText(this, "Open Private Folder and create a PIN first", Toast.LENGTH_SHORT).show()
+                    return@add
+                }
+                Thread {
+                    val ok = com.shammapps.xama.privatefolder.PrivateStore.hide(this, item)
+                    runOnUiThread {
+                        Toast.makeText(this, if (ok) "Moved to Private Folder" else "Could not move that file", Toast.LENGTH_SHORT).show()
+                        if (ok) finish()
+                    }
+                }.start()
+            }
         }
         sheet.add("Lock controls", R.drawable.ic_lock) { setLocked(true) }
         sheet.setOnDismiss { hideSystemBars() }.show()
