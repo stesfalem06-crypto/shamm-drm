@@ -146,5 +146,10 @@ class MxVideoAdapter(
         holder.itemView.setOnLongClickListener { onLong?.invoke(v); onLong != null }
     }
 
+    override fun onViewRecycled(holder: Holder) {
+        holder.thumb.tag = null
+        holder.thumb.setImageDrawable(null)
+    }
+
     override fun getItemCount() = items.size
 }

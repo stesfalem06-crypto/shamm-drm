@@ -8,6 +8,8 @@
 -keep class com.shammapps.xama.privatefolder.PrivateItem { *; }
 -keep class com.shammapps.xama.storage.StorageScanner$DirEntry { *; }
 -keep class com.shammapps.xama.storage.StorageScanner$FileEntry { *; }
+-keep class com.shammapps.xama.storage.XamaStorage$Identity { *; }
+-keep class com.shammapps.xama.data.PlaybackPositions$Entry { *; }
 -keepclassmembers class * {
     @com.google.gson.annotations.SerializedName <fields>;
 }

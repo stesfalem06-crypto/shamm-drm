@@ -21,6 +21,7 @@ import androidx.core.widget.NestedScrollView
 import com.google.android.material.bottomsheet.BottomSheetBehavior
 import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.shammapps.xama.R
+import com.shammapps.xama.data.FeedbackFormat
 import com.shammapps.xama.data.FeedbackStore
 import com.shammapps.xama.data.LocalVideo
 
@@ -68,18 +69,22 @@ object FeedbackUi {
                 setPadding(Ui.dp(activity, 6), Ui.dp(activity, 6), Ui.dp(activity, 6), Ui.dp(activity, 6))
                 contentDescription = "${idx + 1} star"
                 setOnClickListener {
-                    FeedbackStore.rate(activity, video, idx + 1)
                     paintStars(idx + 1)
-                    onChanged?.invoke()
+                    Thread {
+                        runCatching { FeedbackStore.rate(activity, video, idx + 1) }
+                        activity.runOnUiThread {
+                            if (!activity.isFinishing && !activity.isDestroyed) onChanged?.invoke()
+                        }
+                    }.start()
                 }
             }
             starButtons.add(b)
             starsRow.addView(b)
         }
 
-        fun reload() {
+        fun paintLoaded(item: FeedbackFormat.Item?) {
+            if (activity.isFinishing || activity.isDestroyed) return
             commentsBox.removeAllViews()
-            val item = FeedbackStore.item(activity, video.id)
             paintStars(item?.rating ?: 0)
             val comments = item?.comments.orEmpty()
             countText.text = if (comments.size == 1) "1 comment" else "${comments.size} comments"
@@ -103,17 +108,30 @@ object FeedbackUi {
             }
         }
 
+        fun reload() {
+            commentsBox.removeAllViews()
+            Thread {
+                val item = runCatching { FeedbackStore.item(activity, video.id) }.getOrNull()
+                activity.runOnUiThread { paintLoaded(item) }
+            }.start()
+        }
+
         fun submit() {
             val text = input.text?.toString().orEmpty()
             if (text.isBlank()) {
                 Toast.makeText(activity, "Write a comment first", Toast.LENGTH_SHORT).show()
                 return
             }
-            FeedbackStore.addComment(activity, video, text)
             input.setText("")
-            reload()
-            scroll.post { scroll.fullScroll(View.FOCUS_UP) }
-            onChanged?.invoke()
+            Thread {
+                runCatching { FeedbackStore.addComment(activity, video, text) }
+                activity.runOnUiThread {
+                    if (activity.isFinishing || activity.isDestroyed) return@runOnUiThread
+                    reload()
+                    scroll.post { scroll.fullScroll(View.FOCUS_UP) }
+                    onChanged?.invoke()
+                }
+            }.start()
         }
 
         send.setOnClickListener { submit() }

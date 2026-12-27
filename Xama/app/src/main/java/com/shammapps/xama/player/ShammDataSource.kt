@@ -3,6 +3,7 @@ package com.shammapps.xama.player
 import android.net.Uri
 import androidx.media3.common.C
 import androidx.media3.datasource.BaseDataSource
+import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSpec
 import com.shammapps.xama.crypto.NativeCrypto
 import java.io.RandomAccessFile
@@ -12,6 +13,7 @@ import java.io.RandomAccessFile
  * Plaintext stays in memory only. CTR seek uses the byte offset, so a jump
  * does not scan from the start of the file.
  */
+@UnstableApi
 class ShammDataSource(
     private val contentKey: ByteArray,
     private val iv: ByteArray,

@@ -246,14 +246,19 @@ class ShareClient(
                 val hdr = ShareProto.readLine(inp)
                 if (!hdr.startsWith("DATA ")) return null
                 var left = hdr.removePrefix("DATA ").trim().toLong()
-                java.io.FileOutputStream(part, true).use { fo ->
-                    var got = off
-                    while (left > 0) {
-                        val n = try { inp.read(buf, 0, minOf(buf.size.toLong(), left).toInt()) } catch (e: SocketTimeoutException) { throw e }
-                        if (n < 0) throw java.io.EOFException()
-                        fo.write(buf, 0, n); left -= n; got += n
-                        listener.onProgress(doneBefore + got, total, name)
+                try {
+                    java.io.FileOutputStream(part, true).use { fo ->
+                        var got = off
+                        while (left > 0) {
+                            val n = try { inp.read(buf, 0, minOf(buf.size.toLong(), left).toInt()) } catch (e: SocketTimeoutException) { throw e }
+                            if (n < 0) throw java.io.EOFException()
+                            fo.write(buf, 0, n); left -= n; got += n
+                            listener.onProgress(doneBefore + got, total, name)
+                        }
                     }
+                } catch (e: java.io.IOException) {
+                    if (e is SocketTimeoutException || e is java.io.EOFException) throw e
+                    return false to "Couldn't save received files. The phone may be out of storage."
                 }
                 if (part.length() != size) return null
                 if (target.exists()) target.delete()

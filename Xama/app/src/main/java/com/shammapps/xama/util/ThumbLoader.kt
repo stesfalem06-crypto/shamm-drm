@@ -24,10 +24,15 @@ object ThumbLoader {
     private val main = Handler(Looper.getMainLooper())
     // 2 workers max — MMR is heavy; more = stalls and crashes
     private val pool = Executors.newFixedThreadPool(2)
-    private val cache: LruCache<String, Bitmap> = object : LruCache<String, Bitmap>(
-        (Runtime.getRuntime().maxMemory() / 1024 / 12).toInt().coerceIn(8_192, 24_576)
-    ) {
+    @Volatile private var lowRam = false
+    private val cache: LruCache<String, Bitmap> = object : LruCache<String, Bitmap>(ThumbBudget.cacheKb(Runtime.getRuntime().maxMemory(), false)) {
         override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount / 1024
+    }
+
+    fun configure(context: Context) {
+        val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? android.app.ActivityManager
+        lowRam = am?.isLowRamDevice == true
+        cache.resize(ThumbBudget.cacheKb(Runtime.getRuntime().maxMemory(), lowRam))
     }
     /** Remembers audio files with no embedded art so we don't retry them. */
     private val noArt = HashSet<String>()
@@ -117,9 +122,9 @@ object ThumbLoader {
             } catch (_: Exception) {
                 null
             }
-            val raw = embedded ?: if (video.isAudio) null
-            else r.getFrameAtTime(1_000_000, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
-            scale(raw, maxW)
+            val target = if (lowRam) minOf(maxW, 240) else maxW
+            val raw = embedded ?: if (video.isAudio) null else frame(r, target)
+            scale(raw, target)
         } catch (_: Throwable) {
             null
         } finally {
@@ -130,9 +135,20 @@ object ThumbLoader {
     private fun decodeSampled(bytes: ByteArray, maxW: Int): Bitmap? {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
-        var sample = 1
-        while (bounds.outWidth / (sample * 2) >= maxW) sample *= 2
+        val sample = ThumbBudget.sampleSize(bounds.outWidth, maxW)
         return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })
+    }
+
+    private fun frame(r: MediaMetadataRetriever, maxW: Int): Bitmap? {
+        return try {
+            if (android.os.Build.VERSION.SDK_INT >= 27) {
+                r.getScaledFrameAtTime(1_000_000, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, maxW, maxW)
+            } else {
+                r.getFrameAtTime(1_000_000, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+            }
+        } catch (_: Throwable) {
+            r.getFrameAtTime(1_000_000, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+        }
     }
 
     private fun scale(src: Bitmap?, maxW: Int): Bitmap? {

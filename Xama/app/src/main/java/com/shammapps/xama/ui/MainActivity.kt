@@ -615,7 +615,12 @@ class MainActivity : AppCompatActivity() {
     private fun passPoke(delayMs: Long = 400) { passHandler.removeCallbacks(passDebounced); passHandler.postDelayed(passDebounced, delayMs) }
 
     private fun isPlugged(): Boolean {
-        val i = registerReceiver(null, android.content.IntentFilter(android.content.Intent.ACTION_BATTERY_CHANGED))
+        val filter = android.content.IntentFilter(android.content.Intent.ACTION_BATTERY_CHANGED)
+        val i = if (Build.VERSION.SDK_INT >= 33) {
+            registerReceiver(null, filter, Context.RECEIVER_NOT_EXPORTED)
+        } else {
+            registerReceiver(null, filter)
+        }
         return (i?.getIntExtra(android.os.BatteryManager.EXTRA_PLUGGED, 0) ?: 0) != 0
     }
     private val passPoll = object : Runnable {

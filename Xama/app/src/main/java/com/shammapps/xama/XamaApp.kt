@@ -7,5 +7,6 @@ class XamaApp : Application() {
     override fun onCreate() {
         super.onCreate()
         ThemeStore.apply(this)
+        com.shammapps.xama.util.ThumbLoader.configure(this)
     }
 }

@@ -108,7 +108,7 @@ class ShareActivity : AppCompatActivity() {
         super.onDestroy()
         server?.stopServer()
         client?.stopped = true
-        runCatching { reservation?.close() }
+        if (Build.VERSION.SDK_INT >= 26) runCatching { reservation?.close() }
         netCallback?.let { cb ->
             val cm = getSystemService(ConnectivityManager::class.java)
             runCatching { cm.bindProcessToNetwork(null) }
@@ -192,7 +192,9 @@ class ShareActivity : AppCompatActivity() {
         codeText = text("", 14f)
         progressViews()
         button("Use same Wi-Fi instead of hotspot") { startSameWifi(list) }
-        withPerms { startHotspot(list) }
+        withPerms {
+            if (Build.VERSION.SDK_INT >= 26) startHotspot(list) else startSameWifi(list)
+        }
     }
 
     private fun startServer(list: List<ShareProto.OutFile>) {
@@ -201,6 +203,7 @@ class ShareActivity : AppCompatActivity() {
     }
 
     @SuppressLint("MissingPermission")
+    @androidx.annotation.RequiresApi(26)
     private fun startHotspot(list: List<ShareProto.OutFile>) {
         if (Build.VERSION.SDK_INT < 26) { startSameWifi(list); return }
         setStatus("Starting offline hotspot…")
@@ -234,7 +237,8 @@ class ShareActivity : AppCompatActivity() {
     }
 
     private fun startSameWifi(list: List<ShareProto.OutFile>) {
-        runCatching { reservation?.close() }; reservation = null
+        if (Build.VERSION.SDK_INT >= 26) runCatching { reservation?.close() }
+        reservation = null
         startServer(list)
         val ip = localIp(preferHotspot = false)
         if (ip == null) { setStatus("Connect both phones to the same Wi-Fi (no internet needed), then try again."); return }

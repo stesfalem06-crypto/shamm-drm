@@ -14,7 +14,9 @@ import android.view.ViewGroup
 import android.widget.ImageView
 import android.widget.SeekBar
 import android.widget.TextView
+import androidx.annotation.OptIn
 import androidx.media3.common.MediaItem
+import androidx.media3.common.util.UnstableApi
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.datasource.DataSource
@@ -40,6 +42,7 @@ import kotlin.math.abs
  * exhausting the phone's decoder instances (the "Format not supported" error seen when
  * switching between the Videos player and Reels).
  */
+@OptIn(UnstableApi::class)
 class ReelsAdapter(
     private val videos: List<LocalVideo>,
     private val keyResolver: ShammKeyResolver,
@@ -372,7 +375,17 @@ class ReelsAdapter(
         val video = holder.video ?: return
         val ctx = holder.itemView.context
         val renderers = DefaultRenderersFactory(ctx).setEnableDecoderFallback(true)
-        val exo = ExoPlayer.Builder(ctx, renderers).build()
+        val lowRam = (ctx.getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager).isLowRamDevice
+        val loadControl = androidx.media3.exoplayer.DefaultLoadControl.Builder()
+            .setBufferDurationsMs(
+                if (lowRam) 8_000 else 15_000,
+                if (lowRam) 20_000 else 40_000,
+                800,
+                1_500,
+            )
+            .setTargetBufferBytes(if (lowRam) 2 * 1024 * 1024 else 4 * 1024 * 1024)
+            .build()
+        val exo = ExoPlayer.Builder(ctx, renderers).setLoadControl(loadControl).build()
         holder.player = exo
         holder.playerView.player = exo
         exo.addListener(object : Player.Listener {
@@ -393,11 +406,13 @@ class ReelsAdapter(
                 val activity = ctx as? Activity
                 if (activity != null && (SecurityGuard.isEnvironmentCompromised(activity) || SecurityGuard.hasCaptureDisplay(activity))) {
                     holder.titleText.text = "${video.title}  ·  protected playback blocked"
+                    releasePlayerOnly(holder)
                     return
                 }
                 val resolved = keyResolver.resolve(video.id, video.ivBase64 ?: "")
                 if (resolved == null) {
                     holder.titleText.text = "${video.title}  ·  not licensed"
+                    releasePlayerOnly(holder)
                     return
                 }
                 holder.contentKey = resolved.contentKey
@@ -409,7 +424,10 @@ class ReelsAdapter(
                 val uri = when {
                     !video.contentUri.isNullOrBlank() -> Uri.parse(video.contentUri)
                     video.filePath.isNotBlank() -> Uri.fromFile(File(video.filePath))
-                    else -> return
+                    else -> {
+                        releasePlayerOnly(holder)
+                        return
+                    }
                 }
                 exo.setMediaItem(MediaItem.fromUri(uri))
             }
@@ -419,6 +437,7 @@ class ReelsAdapter(
             exo.playWhenReady = holder.wantPlaying
         } catch (_: Exception) {
             holder.titleText.text = "${video.title}  ·  can't play"
+            releasePlayerOnly(holder)
         }
     }
 

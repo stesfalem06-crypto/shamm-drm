@@ -645,9 +645,15 @@ class PlayerActivity : AppCompatActivity() {
 
     private fun buildPlayer(): ExoPlayer {
         val renderers = androidx.media3.exoplayer.DefaultRenderersFactory(this).setEnableDecoderFallback(true)
+        val lowRam = (getSystemService(ACTIVITY_SERVICE) as android.app.ActivityManager).isLowRamDevice
         val loadControl = androidx.media3.exoplayer.DefaultLoadControl.Builder()
-            .setBufferDurationsMs(15_000, 50_000, 1_000, 2_000)
-            .setTargetBufferBytes(4 * 1024 * 1024)
+            .setBufferDurationsMs(
+                if (lowRam) 8_000 else 15_000,
+                if (lowRam) 25_000 else 50_000,
+                1_000,
+                2_000,
+            )
+            .setTargetBufferBytes(if (lowRam) 2 * 1024 * 1024 else 4 * 1024 * 1024)
             .build()
         val exo = ExoPlayer.Builder(this, renderers)
             .setLoadControl(loadControl)
