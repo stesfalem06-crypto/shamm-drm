@@ -68,5 +68,9 @@ class AudioAdapter(
         holder.itemView.setOnLongClickListener { onLong?.invoke(track); onLong != null }
     }
 
+    override fun onViewRecycled(holder: RecyclerView.ViewHolder) {
+        if (holder is TrackHolder) ThumbLoader.cancel(holder.art)
+    }
+
     override fun getItemCount() = if (tracks.isEmpty()) 0 else tracks.size + 1
 }

@@ -44,19 +44,29 @@ object SecurityGuard {
         )
     }
 
-    /** True when a presentation, virtual, or external display can capture the screen. */
+    /** True when a non-default presentation, Wi-Fi, external, overlay, or virtual display is active. */
     fun hasCaptureDisplay(context: Context): Boolean {
         val dm = context.getSystemService(DisplayManager::class.java) ?: return false
-        return dm.displays.any { display ->
-            if (display.displayId == Display.DEFAULT_DISPLAY) return@any false
-            val presentation = display.flags and Display.FLAG_PRESENTATION != 0
-            val virtual = android.os.Build.VERSION.SDK_INT >= 19 &&
-                display.flags and Display.FLAG_PRIVATE == 0 &&
-                presentation
-            presentation || virtual || display.name.contains("cast", ignoreCase = true) ||
-                display.name.contains("overlay", ignoreCase = true)
-        }
+        return dm.displays.any { isCaptureDisplay(it) }
     }
+
+    fun isCaptureDisplay(display: Display): Boolean {
+        if (display.displayId == Display.DEFAULT_DISPLAY) return false
+        if (display.flags and Display.FLAG_PRESENTATION != 0) return true
+        val type = displayType(display)
+        return type == TYPE_WIFI || type == TYPE_EXTERNAL || type == TYPE_OVERLAY || type == TYPE_VIRTUAL
+    }
+
+    private fun displayType(display: Display): Int = try {
+        Display::class.java.getMethod("getType").invoke(display) as Int
+    } catch (_: Exception) {
+        -1
+    }
+
+    private const val TYPE_EXTERNAL = 2
+    private const val TYPE_WIFI = 3
+    private const val TYPE_OVERLAY = 4
+    private const val TYPE_VIRTUAL = 5
 
     private fun readTracerPid(): Int = try {
         RuntimeGuard.tracerPid(File("/proc/self/status").readText())
@@ -74,7 +84,7 @@ object SecurityGuard {
         val fp = android.os.Build.FINGERPRINT
         val model = android.os.Build.MODEL
         val manufacturer = android.os.Build.MANUFACTURER
-        return fp.startsWith("generic") || fp.startsWith("unknown") ||
+        return fp.startsWith("generic") ||
             model.contains("google_sdk") || model.contains("Emulator") ||
             model.contains("Android SDK built for x86") ||
             manufacturer.contains("Genymotion") ||

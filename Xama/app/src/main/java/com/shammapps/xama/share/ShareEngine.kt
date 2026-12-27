@@ -27,14 +27,14 @@ import javax.net.SocketFactory
 object ShareProto {
     const val PORT = 47321
 
-    fun readLine(inp: InputStream, max: Int = 64 * 1024): String {
-        val sb = StringBuilder()
+    fun readLine(inp: InputStream, max: Int = 2 * 1024 * 1024): String {
+        val bytes = java.io.ByteArrayOutputStream()
         while (true) {
             val b = inp.read()
             if (b < 0) throw java.io.EOFException()
-            if (b == '\n'.code) return sb.toString()
-            sb.append(b.toChar())
-            if (sb.length > max) throw java.io.IOException("line too long")
+            if (b == '\n'.code) return bytes.toString(Charsets.UTF_8.name())
+            bytes.write(b)
+            if (bytes.size() > max) throw java.io.IOException("line too long")
         }
     }
 
@@ -48,23 +48,34 @@ object ShareProto {
     private val ORDER = listOf("shammvid", "shammkey", "shammthumb", "shammmeta")
 
     data class OutFile(
-        val file: File,
+        val file: File?,
         val name: String,
         val protectedPkg: Boolean,
         val videoId: String?,
         val relativePath: String = name,
-    )
+        val uri: String? = null,
+        val size: Long = file?.length() ?: 0L,
+    ) {
+        fun length(): Long = when {
+            file?.isFile == true -> file.length()
+            size > 0L -> size
+            else -> 0L
+        }
+    }
 
     /** Builds the send list. Only unencrypted video and audio are included. */
     fun buildList(ctx: Context, items: List<LocalVideo>): List<OutFile> {
         val out = ArrayList<OutFile>()
         for (v in items) {
             if (v.isEncrypted || v.isPdf) continue
-            val f = File(v.filePath)
-            if (v.filePath.isBlank() || !f.isFile) continue
-            if (!TransferPack.isShareableName(f.name) || f.extension.lowercase() in PROTECTED_EXTS) continue
-            val rel = TransferPack.relativePath(v.folderName, f.name)
-            out += OutFile(f, safeName(f.name), false, null, rel)
+            val f = v.filePath.takeIf { it.isNotBlank() }?.let { File(it) }
+            val name = f?.name?.takeIf { it.isNotBlank() } ?: v.displayName.ifBlank { v.title }
+            if (!TransferPack.isShareableName(name) || name.substringAfterLast('.', "").lowercase() in PROTECTED_EXTS) continue
+            val rel = TransferPack.relativePath(v.folderName, name)
+            when {
+                f?.isFile == true -> out += OutFile(f, safeName(name), false, null, rel, v.contentUri, f.length())
+                !v.contentUri.isNullOrBlank() -> out += OutFile(null, safeName(name), false, null, rel, v.contentUri, v.sizeBytes)
+            }
         }
         return out
     }
@@ -124,7 +135,7 @@ class ShareServer(
 
         // Unencrypted files only. The QR pairing code authorizes this batch.
         val notes = ArrayList<String>()
-        val files = all.filter { !it.protectedPkg && TransferPack.isShareableName(it.file.name) }
+        val files = all.filter { !it.protectedPkg && TransferPack.isShareableName(it.name) && it.length() > 0L }
         if (h.optString("c") != code) {
             ShareProto.writeLine(out, "NO wrong pairing code")
             listener.onFinished(false, "Not sent: wrong pairing code")
@@ -138,14 +149,14 @@ class ShareServer(
         val arr = JSONArray()
         files.forEach {
             arr.put(
-                JSONObject().put("n", it.name).put("s", it.file.length()).put("g", "plain")
+                JSONObject().put("n", it.name).put("s", it.length()).put("g", "plain")
                     .put("p", it.relativePath)
             )
         }
         ShareProto.writeLine(out, "OK " + JSONObject().put("d", myId).put("n", myName).put("files", arr)
             .put("note", notes.joinToString("; ")).toString())
         listener.onStatus("Connected to $peerName")
-        val total = files.sumOf { it.file.length() }
+        val total = files.sumOf { it.length() }
         val buf = ByteArray(128 * 1024)
         while (true) {
             val line = ShareProto.readLine(inp)
@@ -154,17 +165,29 @@ class ShareServer(
             if (parts.size != 3 || parts[0] != "GET") return false
             val idx = parts[1].toInt(); val off = parts[2].toLong()
             val f = files.getOrNull(idx) ?: return false
-            val len = (f.file.length() - off).coerceAtLeast(0)
+            val len = (f.length() - off).coerceAtLeast(0)
             ShareProto.writeLine(out, "DATA $len")
-            val before = files.take(idx).sumOf { it.file.length() }
-            RandomAccessFile(f.file, "r").use { raf ->
-                raf.seek(off)
-                var left = len; var sent = off
+            val before = files.take(idx).sumOf { it.length() }
+            val input = when {
+                f.file?.isFile == true -> java.io.FileInputStream(f.file)
+                !f.uri.isNullOrBlank() -> ctx.contentResolver.openInputStream(android.net.Uri.parse(f.uri))
+                else -> null
+            } ?: return false
+            input.use { stream ->
+                var skipped = 0L
+                while (skipped < off) {
+                    val n = stream.skip(off - skipped)
+                    if (n <= 0L) break
+                    skipped += n
+                }
+                var left = len
+                var sent = off
                 while (left > 0) {
-                    val n = raf.read(buf, 0, minOf(buf.size.toLong(), left).toInt())
+                    val n = stream.read(buf, 0, minOf(buf.size.toLong(), left).toInt())
                     if (n < 0) break
                     out.write(buf, 0, n)
-                    left -= n; sent += n
+                    left -= n
+                    sent += n
                     listener.onProgress(before + sent, total, f.name)
                 }
             }
@@ -208,7 +231,7 @@ class ShareClient(
         val rel = relative.ifBlank { "XPlayer/${ShareProto.safeName(name)}" }
         val dest = File(TransferPack.destPath(root.absolutePath, rel))
         dest.parentFile?.mkdirs()
-        if (!dest.exists() || dest.length() == size) return dest
+        if (!dest.exists() || (size > 0L && dest.length() == size)) return dest
         val taken = dest.parentFile?.list()?.map { File(dest.parentFile, it).absolutePath }?.toSet().orEmpty()
         return File(TransferPack.uniquePath(dest.absolutePath, taken))
     }
@@ -238,8 +261,9 @@ class ShareClient(
                 val name = f.optString("n")
                 if (prot || !TransferPack.isShareableName(name)) continue
                 val target = destFor(name, f.optString("p"), size)
-                if (target.isFile && target.length() == size) { doneBefore += size; continue }
-                val part = File(target.path + ".part")
+                if (size > 0L && target.isFile && target.length() == size) { doneBefore += size; continue }
+                val work = File(ctx.getExternalFilesDir(null) ?: ctx.filesDir, "share_in").apply { mkdirs() }
+                val part = File(work, target.name + ".part")
                 if (part.length() > size) part.delete()
                 val off = part.length()
                 ShareProto.writeLine(out, "GET $i $off")
@@ -262,7 +286,13 @@ class ShareClient(
                 }
                 if (part.length() != size) return null
                 if (target.exists()) target.delete()
-                if (!part.renameTo(target)) { part.copyTo(target, true); part.delete() }
+                val published = part.renameTo(target) ||
+                    com.shammapps.xama.storage.PublicDownloads.writeFile(ctx, target, part)
+                if (!published) {
+                    part.copyTo(target, true)
+                }
+                part.delete()
+                if (!target.isFile && !published) return false to "Couldn't save received files. Allow storage access and try again."
                 received += target
                 doneBefore += size
             }

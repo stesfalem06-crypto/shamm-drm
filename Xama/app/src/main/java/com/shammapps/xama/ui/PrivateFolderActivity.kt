@@ -23,6 +23,25 @@ import com.shammapps.xama.security.SecurityGuard
 /** PIN-locked private folder. Locks again when the user leaves or backgrounds the app. */
 class PrivateFolderActivity : AppCompatActivity() {
     private var unlocked = false
+    private var pendingHide: LocalVideo? = null
+    private val deleteLauncher = registerForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.StartIntentSenderForResult()
+    ) { result ->
+        val video = pendingHide
+        pendingHide = null
+        if (video == null || result.resultCode != RESULT_OK) {
+            toast("Could not move that file")
+            return@registerForActivityResult
+        }
+        Thread {
+            val ok = PrivateStore.hide(this, video)
+            runOnUiThread {
+                toast(if (ok) "Moved to Private Folder" else "Could not move that file")
+                PrivateStore.libraryDirty = true
+                if (unlocked) showList()
+            }
+        }.start()
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -38,6 +57,7 @@ class PrivateFolderActivity : AppCompatActivity() {
     override fun onPause() {
         super.onPause()
         unlocked = false
+        com.shammapps.xama.privatefolder.PrivateSession.unlocked = false
     }
 
     override fun onResume() {
@@ -73,6 +93,7 @@ class PrivateFolderActivity : AppCompatActivity() {
                         }
                         PrivateStore.setup(this, pin, question, answer)
                         unlocked = true
+                        com.shammapps.xama.privatefolder.PrivateSession.unlocked = true
                         showList()
                     }
                 }
@@ -87,6 +108,7 @@ class PrivateFolderActivity : AppCompatActivity() {
         findViewById<View>(R.id.privateUnlock).setOnClickListener {
             if (PrivateStore.checkPin(this, pinText())) {
                 unlocked = true
+                com.shammapps.xama.privatefolder.PrivateSession.unlocked = true
                 showList()
             } else toast("Wrong PIN")
         }
@@ -108,6 +130,7 @@ class PrivateFolderActivity : AppCompatActivity() {
                 }
                 PrivateStore.changePin(this, pin)
                 unlocked = true
+                com.shammapps.xama.privatefolder.PrivateSession.unlocked = true
                 showList()
             }
         }
@@ -156,6 +179,14 @@ class PrivateFolderActivity : AppCompatActivity() {
                 Thread {
                     val ok = PrivateStore.hide(this, choices[which])
                     runOnUiThread {
+                        if (!ok) {
+                            val consent = PrivateStore.deleteConsent(this, choices[which])
+                            if (consent != null) {
+                                pendingHide = choices[which]
+                                deleteLauncher.launch(androidx.activity.result.IntentSenderRequest.Builder(consent).build())
+                                return@runOnUiThread
+                            }
+                        }
                         toast(if (ok) "Moved to Private Folder" else "Could not move that file")
                         PrivateStore.libraryDirty = true
                         if (unlocked) showList()
@@ -222,6 +253,7 @@ class PrivateFolderActivity : AppCompatActivity() {
             .setPositiveButton("OK") { _, _ -> onOk(input.text?.toString().orEmpty()) }
             .setNegativeButton("Cancel", null)
             .show()
+            .also { SecurityGuard.protectWindow(it.window) }
     }
 
     private fun toast(msg: String) = Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()

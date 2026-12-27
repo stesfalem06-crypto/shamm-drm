@@ -168,8 +168,8 @@ class VideoRepository(private val context: Context) {
                 title = title,
                 filePath = f.absolutePath,
                 isEncrypted = false,
-                isVertical = false,
-                folderName = "Xama",
+                isVertical = if (isAudio) false else probeVertical(f.absolutePath),
+                folderName = "X Player",
                 isAudio = isAudio,
                 artist = artist,
                 album = album,
@@ -205,7 +205,7 @@ class VideoRepository(private val context: Context) {
     fun loadXamaPublicFolders(): List<LocalVideo> {
         val out = ArrayList<LocalVideo>()
         for (dir in XamaStorage.plainDirs(context)) {
-            dir.listFiles()?.filter { isMedia(it) }?.forEach { out.add(fileItem(it, "Xama")) }
+            dir.listFiles()?.filter { isMedia(it) }?.forEach { out.add(fileItem(it, "X Player")) }
         }
         return out
     }
@@ -242,6 +242,8 @@ class VideoRepository(private val context: Context) {
                 title = f.file.nameWithoutExtension,
                 filePath = path,
                 isEncrypted = false,
+                isVertical = if (f.file.extension.lowercase() in AUDIO_EXTS) false else probeVertical(path),
+                durationMs = probeDuration(path),
                 folderName = folder,
                 isAudio = f.file.extension.lowercase() in AUDIO_EXTS,
                 sizeBytes = f.size,
@@ -595,6 +597,7 @@ class VideoRepository(private val context: Context) {
                             contentUri = playUri.toString(),
                             isEncrypted = false,
                             durationMs = if (durCol >= 0) c.getLong(durCol) else 0L,
+                            isVertical = !isAudio && path.isNotBlank() && probeVertical(path),
                             folderName = LibraryPaths.folderLabel(path, relative, null, volName, primary),
                             isAudio = isAudio,
                             sizeBytes = if (sizeCol >= 0) c.getLong(sizeCol) else 0L,
@@ -629,6 +632,33 @@ class VideoRepository(private val context: Context) {
         else null
 
     private fun pendingSelection(): String? = pendingClause()
+
+    private fun probeDuration(path: String): Long = probe(path)?.first ?: 0L
+
+    private fun probeVertical(path: String): Boolean {
+        val info = probe(path) ?: return false
+        return info.second
+    }
+
+    private fun probe(path: String): Pair<Long, Boolean>? {
+        if (path.isBlank()) return null
+        val r = android.media.MediaMetadataRetriever()
+        return try {
+            r.setDataSource(path)
+            val w = r.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull() ?: 0
+            val h = r.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: 0
+            val rot = r.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)?.toIntOrNull() ?: 0
+            val swapped = rot == 90 || rot == 270
+            val width = if (swapped) h else w
+            val height = if (swapped) w else h
+            val dur = r.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+            dur to (height > width && height > 0)
+        } catch (_: Exception) {
+            null
+        } finally {
+            try { r.release() } catch (_: Exception) {}
+        }
+    }
 
     private fun stringCol(c: Cursor, index: Int): String =
         if (index >= 0) try { c.getString(index).orEmpty() } catch (_: Exception) { "" } else ""

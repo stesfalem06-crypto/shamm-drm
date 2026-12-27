@@ -98,6 +98,7 @@ class OnboardingActivity : AppCompatActivity() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             list += Manifest.permission.READ_MEDIA_VIDEO
             list += Manifest.permission.READ_MEDIA_AUDIO
+            if (Build.VERSION.SDK_INT >= 34) list += Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED
             list += Manifest.permission.POST_NOTIFICATIONS
         } else {
             list += Manifest.permission.READ_EXTERNAL_STORAGE

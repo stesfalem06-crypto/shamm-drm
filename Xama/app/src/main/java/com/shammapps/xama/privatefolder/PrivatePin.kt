@@ -20,9 +20,14 @@ object PrivatePin {
 
     fun verify(secret: String, saltHex: String, hashHex: String): Boolean {
         if (saltHex.isBlank() || hashHex.isBlank()) return false
-        val salt = saltHex.chunked(2).map { it.toInt(16).toByte() }.toByteArray()
-        val actual = hash(secret, salt)
-        return MessageDigest.isEqual(actual.toByteArray(), hashHex.lowercase().toByteArray())
+        return try {
+            if (saltHex.length % 2 != 0) return false
+            val salt = saltHex.chunked(2).map { it.toInt(16).toByte() }.toByteArray()
+            val actual = hash(secret, salt)
+            MessageDigest.isEqual(actual.toByteArray(), hashHex.lowercase().toByteArray())
+        } catch (_: Exception) {
+            false
+        }
     }
 
     fun normalizeAnswer(answer: String): String = answer.trim().lowercase()

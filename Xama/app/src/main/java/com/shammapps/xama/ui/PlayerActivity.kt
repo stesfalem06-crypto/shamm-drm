@@ -126,6 +126,7 @@ class PlayerActivity : AppCompatActivity() {
 
     // Player state
     private var player: ExoPlayer? = null
+    private var captureWatch: com.shammapps.xama.security.CaptureWatch? = null
     private var contentKey: ByteArray? = null
     private var playlist: List<LocalVideo> = emptyList()
     private var index = 0
@@ -229,6 +230,23 @@ class PlayerActivity : AppCompatActivity() {
     private var pinching = false
     private var pinchScale = 1f
 
+    private var pendingHide: LocalVideo? = null
+    private val deleteLauncher = registerForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { result ->
+        val video = pendingHide
+        pendingHide = null
+        if (video == null || result.resultCode != RESULT_OK) {
+            Toast.makeText(this, "Could not move that file", Toast.LENGTH_SHORT).show()
+            return@registerForActivityResult
+        }
+        Thread {
+            val ok = com.shammapps.xama.privatefolder.PrivateStore.hide(this, video)
+            runOnUiThread {
+                Toast.makeText(this, if (ok) "Moved to Private Folder" else "Could not move that file", Toast.LENGTH_SHORT).show()
+                if (ok) finish()
+            }
+        }.start()
+    }
+
     private val pickSubtitle = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) attachSubtitle(uri)
         hideSystemBars()
@@ -313,6 +331,12 @@ class PlayerActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (intent.getBooleanExtra(PrivateFolderActivity.EXTRA_PRIVATE, false) &&
+            !com.shammapps.xama.privatefolder.PrivateSession.unlocked
+        ) {
+            finish()
+            return
+        }
         if (intent.getBooleanExtra(MainActivity.EXTRA_IS_ENCRYPTED, false) ||
             intent.getBooleanExtra(PrivateFolderActivity.EXTRA_PRIVATE, false)
         ) {
@@ -352,6 +376,12 @@ class PlayerActivity : AppCompatActivity() {
             Toast.makeText(this, "Protected videos can't play while the screen is being cast or mirrored.", Toast.LENGTH_LONG).show()
             finish()
             return
+        }
+        if (playlist.any { it.isEncrypted }) {
+            captureWatch = com.shammapps.xama.security.CaptureWatch(this) {
+                player?.pause()
+                Toast.makeText(this, "Protected videos can't play while the screen is being cast or mirrored.", Toast.LENGTH_LONG).show()
+            }.also { it.start() }
         }
 
         ContextCompat.registerReceiver(
@@ -440,6 +470,7 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        captureWatch?.stop()
         super.onDestroy()
         resumeDialog?.dismiss()
         handler.removeCallbacksAndMessages(null)
@@ -897,6 +928,11 @@ class PlayerActivity : AppCompatActivity() {
 
     private fun togglePlayPause() {
         val p = player ?: return
+        if (current?.isEncrypted == true && SecurityGuard.hasCaptureDisplay(this)) {
+            p.pause()
+            Toast.makeText(this, "Protected videos can't play while the screen is being cast or mirrored.", Toast.LENGTH_LONG).show()
+            return
+        }
         when {
             p.playbackState == Player.STATE_ENDED -> {
                 p.seekTo(0)
@@ -1115,6 +1151,9 @@ class PlayerActivity : AppCompatActivity() {
                 resumeDialog = null
             }
             .show()
+        if (current?.isEncrypted == true || intent.getBooleanExtra(PrivateFolderActivity.EXTRA_PRIVATE, false)) {
+            SecurityGuard.protectWindow(resumeDialog?.window)
+        }
     }
 
     private fun showResumeChip(positionMs: Long) {
@@ -1658,6 +1697,14 @@ class PlayerActivity : AppCompatActivity() {
                 Thread {
                     val ok = com.shammapps.xama.privatefolder.PrivateStore.hide(this, item)
                     runOnUiThread {
+                        if (!ok) {
+                            val consent = com.shammapps.xama.privatefolder.PrivateStore.deleteConsent(this, item)
+                            if (consent != null) {
+                                pendingHide = item
+                                deleteLauncher.launch(androidx.activity.result.IntentSenderRequest.Builder(consent).build())
+                                return@runOnUiThread
+                            }
+                        }
                         Toast.makeText(this, if (ok) "Moved to Private Folder" else "Could not move that file", Toast.LENGTH_SHORT).show()
                         if (ok) finish()
                     }
@@ -1678,6 +1725,10 @@ class PlayerActivity : AppCompatActivity() {
         Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && isInPictureInPictureMode
 
     private fun enterPip(silent: Boolean) {
+        if (current?.isEncrypted == true) {
+            if (!silent) Toast.makeText(this, "Picture-in-picture isn't available for protected videos", Toast.LENGTH_SHORT).show()
+            return
+        }
         if (!supportsPip()) {
             if (!silent) Toast.makeText(this, "Picture-in-picture isn't available on this device", Toast.LENGTH_SHORT).show()
             return
@@ -1713,7 +1764,8 @@ class PlayerActivity : AppCompatActivity() {
             )
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             builder.setAutoEnterEnabled(
-                player?.isPlaying == true && !(BackgroundPlay.continueOnLeave(this) && BackgroundPlay.isAllowed(current))
+                current?.isEncrypted != true &&
+                    player?.isPlaying == true && !(BackgroundPlay.continueOnLeave(this) && BackgroundPlay.isAllowed(current))
             )
             builder.setSeamlessResizeEnabled(true)
         }

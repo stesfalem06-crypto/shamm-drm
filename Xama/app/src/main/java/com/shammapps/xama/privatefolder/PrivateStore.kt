@@ -8,6 +8,7 @@ import android.provider.MediaStore
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
 import com.shammapps.xama.data.LocalVideo
+import com.shammapps.xama.storage.PublicDownloads
 import java.io.File
 
 /** Offline PIN + private vault. Protected packages are hidden by id and are not moved. */
@@ -16,6 +17,8 @@ object PrivateStore {
     private const val PREFS = "xama_private"
     private val gson = Gson()
     private val lock = Any()
+    @Volatile private var cachedIndex: List<PrivateItem>? = null
+    @Volatile private var cachedStamp: Long = -1
 
     fun vaultDir(context: Context): File {
         val dir = File(context.getExternalFilesDir(null) ?: context.filesDir, "private_vault")
@@ -77,19 +80,22 @@ object PrivateStore {
         val hidden = items(context)
         val hiddenIds = hidden.map { it.id }.toSet()
         val hiddenPaths = hidden.map { it.originalPath }.filter { it.isNotBlank() }.toSet()
-        val hiddenFiles = hidden.filter { !it.isEncrypted && it.originalName.isNotBlank() && it.sizeBytes > 0 }
-            .map { it.originalName.lowercase() + ":" + it.sizeBytes }
-            .toSet()
         val vault = vaultDir(context).absolutePath
         return list.filter { v ->
             if (v.id in hiddenIds) return@filter false
             if (PrivateVaultIndex.isVaultPath(v.filePath, vault)) return@filter false
             if (v.filePath.isNotBlank() && v.filePath in hiddenPaths) return@filter false
-            val name = v.displayName.ifBlank { v.filePath.substringAfterLast('/') }
-            if (name.isNotBlank() && v.sizeBytes > 0 && (name.lowercase() + ":" + v.sizeBytes) in hiddenFiles) {
-                return@filter false
-            }
             true
+        }
+    }
+
+    fun deleteConsent(context: Context, video: LocalVideo): android.content.IntentSender? {
+        if (android.os.Build.VERSION.SDK_INT < 30) return null
+        val uri = video.contentUri?.takeIf { it.isNotBlank() } ?: return null
+        return try {
+            MediaStore.createDeleteRequest(context.contentResolver, listOf(Uri.parse(uri))).intentSender
+        } catch (_: Exception) {
+            null
         }
     }
 
@@ -123,7 +129,8 @@ object PrivateStore {
         val dest = File(vault, vaultName)
         val copied = when {
             src?.isFile == true -> copyFile(src, dest) && dest.length() == src.length()
-            !video.contentUri.isNullOrBlank() -> copyUri(context, video.contentUri, dest)
+            !video.contentUri.isNullOrBlank() -> copyUri(context, video.contentUri, dest) &&
+                (video.sizeBytes <= 0L || dest.length() == video.sizeBytes)
             else -> false
         }
         if (!copied || !dest.isFile || dest.length() <= 0L) {
@@ -164,7 +171,8 @@ object PrivateStore {
             val fallback = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
             fallback.mkdirs()
             val destDir = if (dirExists) originalDir!! else fallback
-            val taken = destDir.list()?.toSet().orEmpty()
+            val listed = destDir.list() ?: return false
+            val taken = listed.toSet()
             val restoreFrom = item.originalPath.ifBlank { File(fallback, item.originalName).absolutePath }
             val destPath = PrivateVaultIndex.restorePath(
                 restoreFrom,
@@ -174,7 +182,9 @@ object PrivateStore {
             )
             val dest = File(destPath)
             dest.parentFile?.mkdirs()
-            if (!copyFile(src, dest) || dest.length() != src.length()) {
+            val wrote = (copyFile(src, dest) && dest.length() == src.length()) ||
+                PublicDownloads.writeFile(context, dest, src)
+            if (!wrote) {
                 dest.delete()
                 return false
             }
@@ -211,16 +221,35 @@ object PrivateStore {
 
     private fun readIndex(context: Context): List<PrivateItem> {
         val f = indexFile(context)
-        if (!f.exists()) return emptyList()
-        return try {
-            gson.fromJson(f.readText(), object : TypeToken<List<PrivateItem>>() {}.type) ?: emptyList()
+        val stamp = if (f.exists()) f.lastModified() else 0L
+        cachedIndex?.let { if (stamp == cachedStamp) return it }
+        if (!f.exists()) {
+            cachedIndex = emptyList()
+            cachedStamp = 0L
+            return emptyList()
+        }
+        val parsed = try {
+            gson.fromJson<List<PrivateItem>>(f.readText(), object : TypeToken<List<PrivateItem>>() {}.type) ?: emptyList()
         } catch (_: Exception) {
             emptyList()
         }
+        cachedIndex = parsed
+        cachedStamp = stamp
+        return parsed
     }
 
     private fun writeIndex(context: Context, items: List<PrivateItem>) {
-        indexFile(context).writeText(gson.toJson(items))
+        val target = indexFile(context)
+        val tmp = File(target.parentFile, "index.json.tmp")
+        tmp.writeText(gson.toJson(items))
+        java.io.FileOutputStream(tmp, true).use { it.fd.sync() }
+        if (target.exists()) target.delete()
+        if (!tmp.renameTo(target)) {
+            tmp.copyTo(target, overwrite = true)
+            tmp.delete()
+        }
+        cachedIndex = items
+        cachedStamp = target.lastModified()
     }
 
     private fun copyFile(src: File, dest: File): Boolean = try {
@@ -243,19 +272,50 @@ object PrivateStore {
         if (src != null && src.exists()) {
             if (src.delete() || !src.exists()) {
                 forgetMedia(context, src.absolutePath, contentUri)
-                return true
+                val uriGone = contentUri.isNullOrBlank() || !mediaExists(context, contentUri)
+                return !src.exists() && uriGone
             }
         } else if (src == null || !src.exists()) {
-            forgetMedia(context, src?.absolutePath, contentUri)
-            return src == null || !src.exists()
+            val deleted = deleteMedia(context, src?.absolutePath, contentUri)
+            val fileGone = src == null || !src.exists()
+            val uriGone = contentUri.isNullOrBlank() || !mediaExists(context, contentUri)
+            return deleted && fileGone && uriGone
         }
         if (!contentUri.isNullOrBlank()) {
+            deleteMedia(context, src?.absolutePath, contentUri)
+        }
+        val fileGone = src == null || !src.exists()
+        val uriGone = contentUri.isNullOrBlank() || !mediaExists(context, contentUri)
+        return fileGone && uriGone
+    }
+
+    private fun deleteMedia(context: Context, path: String?, contentUri: String?): Boolean {
+        var ok = contentUri.isNullOrBlank()
+        try {
+            if (!contentUri.isNullOrBlank()) {
+                ok = context.contentResolver.delete(Uri.parse(contentUri), null, null) > 0 || !mediaExists(context, contentUri)
+            }
+        } catch (_: Exception) {
+            ok = false
+        }
+        if (!path.isNullOrBlank()) {
             try {
-                context.contentResolver.delete(Uri.parse(contentUri), null, null)
+                context.contentResolver.delete(
+                    MediaStore.Files.getContentUri("external"),
+                    MediaStore.MediaColumns.DATA + "=?",
+                    arrayOf(path),
+                )
             } catch (_: Exception) {
             }
+            scan(context, path)
         }
-        return !src.exists()
+        return ok
+    }
+
+    private fun mediaExists(context: Context, uri: String): Boolean = try {
+        context.contentResolver.query(Uri.parse(uri), arrayOf(MediaStore.MediaColumns._ID), null, null, null)?.use { it.moveToFirst() } == true
+    } catch (_: Exception) {
+        false
     }
 
     private fun forgetMedia(context: Context, path: String?, contentUri: String?) {

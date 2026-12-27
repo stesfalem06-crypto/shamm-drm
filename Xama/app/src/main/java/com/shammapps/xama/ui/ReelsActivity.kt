@@ -23,12 +23,18 @@ class ReelsActivity : AppCompatActivity() {
     private fun recycler(): RecyclerView? =
         if (::pager.isInitialized && pager.childCount > 0) pager.getChildAt(0) as? RecyclerView else null
 
+    private var captureWatch: com.shammapps.xama.security.CaptureWatch? = null
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        if (intent.getBooleanExtra(PrivateFolderActivity.EXTRA_PRIVATE, false)) {
-            SecurityGuard.enableScreenshotProtection(this)
-        }
+        SecurityGuard.enableScreenshotProtection(this)
         setContentView(R.layout.activity_reels)
+        if (intent.getBooleanExtra(PrivateFolderActivity.EXTRA_PRIVATE, false) &&
+            !com.shammapps.xama.privatefolder.PrivateSession.unlocked
+        ) {
+            finish()
+            return
+        }
 
         // Back always returns to library (never kills the process)
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
@@ -46,21 +52,34 @@ class ReelsActivity : AppCompatActivity() {
         // (e.g. process was recreated).
         videos = LibraryCache.byIds(ids).ifEmpty { com.shammapps.xama.privatefolder.PrivatePlayback.byIds(ids) }
         if (videos.isEmpty()) {
-            val repo = VideoRepository(this)
-            val all = try { repo.mergeLibrary(repo.loadFast(), repo.loadWalk()) } catch (_: Exception) { emptyList() }
-            val byId = all.associateBy { it.id }
-            videos = ids.mapNotNull { byId[it] }
-        }
-        if (videos.isEmpty()) {
-            val privateById = com.shammapps.xama.privatefolder.PrivateStore.asVideos(this).associateBy { it.id }
-            videos = ids.mapNotNull { privateById[it] }
-        }
-
-        if (videos.isEmpty()) {
-            finish()
+            Toast.makeText(this, "Loading…", Toast.LENGTH_SHORT).show()
+            val app = applicationContext
+            Thread {
+                val repo = VideoRepository(app)
+                val all = try { repo.mergeLibrary(repo.loadFast(), repo.loadWalk()) } catch (_: Exception) { emptyList() }
+                val byId = all.associateBy { it.id }
+                var found = ids.mapNotNull { byId[it] }
+                if (found.isEmpty() && com.shammapps.xama.privatefolder.PrivateSession.unlocked) {
+                    val privateById = com.shammapps.xama.privatefolder.PrivateStore.asVideos(app).associateBy { it.id }
+                    found = ids.mapNotNull { privateById[it] }
+                }
+                runOnUiThread {
+                    if (isFinishing) return@runOnUiThread
+                    if (found.isEmpty()) {
+                        Toast.makeText(this, "Couldn't open these videos", Toast.LENGTH_SHORT).show()
+                        finish()
+                    } else {
+                        videos = found
+                        bindReels(startIndex)
+                    }
+                }
+            }.start()
             return
         }
+        bindReels(startIndex)
+    }
 
+    private fun bindReels(startIndex: Int) {
         if (videos.any { it.isEncrypted } || intent.getBooleanExtra(PrivateFolderActivity.EXTRA_PRIVATE, false)) {
             SecurityGuard.enableScreenshotProtection(this)
             if (SecurityGuard.isEnvironmentCompromised(this)) {
@@ -90,7 +109,7 @@ class ReelsActivity : AppCompatActivity() {
         }
 
         pager = findViewById(R.id.reelsPager)
-        pager.offscreenPageLimit = 1 // only keep neighbors — major memory win
+        pager.offscreenPageLimit = 1
         pager.adapter = adapter
         val start = startIndex.coerceIn(0, videos.size - 1)
         pager.setCurrentItem(start, false)
@@ -98,13 +117,7 @@ class ReelsActivity : AppCompatActivity() {
 
         pager.registerOnPageChangeCallback(object : ViewPager2.OnPageChangeCallback() {
             override fun onPageSelected(position: Int) {
-                val rv = recycler() ?: return
-                for (i in videos.indices) {
-                    val holder = rv.findViewHolderForAdapterPosition(i)
-                    if (holder is ReelsAdapter.ReelHolder) {
-                        adapter.setPlaying(holder, i == position)
-                    }
-                }
+                activatePage(position, retry = true)
                 if (position in videos.indices) {
                     WatchHistory.record(this@ReelsActivity, videos[position].id)
                 }
@@ -112,13 +125,34 @@ class ReelsActivity : AppCompatActivity() {
         })
 
         // Start playback on first page after layout
-        pager.post {
-            val holder = recycler()?.findViewHolderForAdapterPosition(start)
-            if (holder is ReelsAdapter.ReelHolder) adapter.setPlaying(holder, true)
+        pager.post { activatePage(start, retry = true) }
+        if (videos.any { it.isEncrypted }) {
+            captureWatch = com.shammapps.xama.security.CaptureWatch(this) {
+                Toast.makeText(this, "Protected videos can't play while the screen is being cast or mirrored.", Toast.LENGTH_LONG).show()
+                finish()
+            }.also { it.start() }
         }
     }
 
+    private fun activatePage(position: Int, retry: Boolean) {
+        val rv = recycler()
+        if (rv == null) {
+            if (retry) pager.post { activatePage(position, retry = false) }
+            return
+        }
+        var found = false
+        for (i in videos.indices) {
+            val holder = rv.findViewHolderForAdapterPosition(i)
+            if (holder is ReelsAdapter.ReelHolder) {
+                adapter.setPlaying(holder, i == position)
+                if (i == position) found = true
+            }
+        }
+        if (!found && retry) pager.post { activatePage(position, retry = false) }
+    }
+
     override fun onDestroy() {
+        captureWatch?.stop()
         if (::adapter.isInitialized) adapter.releaseAll()
         if (::pager.isInitialized) pager.adapter = null
         super.onDestroy()
@@ -143,7 +177,6 @@ class ReelsActivity : AppCompatActivity() {
             }
         }
         if (!::pager.isInitialized) return
-        val holder = recycler()?.findViewHolderForAdapterPosition(pager.currentItem)
-        if (holder is ReelsAdapter.ReelHolder) adapter.setPlaying(holder, true)
+        activatePage(pager.currentItem, retry = true)
     }
 }

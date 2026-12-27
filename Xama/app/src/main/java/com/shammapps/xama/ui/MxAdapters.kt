@@ -147,6 +147,7 @@ class MxVideoAdapter(
     }
 
     override fun onViewRecycled(holder: Holder) {
+        ThumbLoader.cancel(holder.thumb)
         holder.thumb.tag = null
         holder.thumb.setImageDrawable(null)
     }

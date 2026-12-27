@@ -165,7 +165,10 @@ class ShareActivity : AppCompatActivity() {
 
     private fun wifiPerms(): Array<String> =
         if (Build.VERSION.SDK_INT >= 33) arrayOf(Manifest.permission.NEARBY_WIFI_DEVICES)
-        else arrayOf(Manifest.permission.ACCESS_FINE_LOCATION)
+        else if (Build.VERSION.SDK_INT <= 29) arrayOf(
+            Manifest.permission.ACCESS_FINE_LOCATION,
+            Manifest.permission.WRITE_EXTERNAL_STORAGE,
+        ) else arrayOf(Manifest.permission.ACCESS_FINE_LOCATION)
 
     private fun withPerms(block: () -> Unit) {
         val missing = wifiPerms().filter { ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED }
@@ -186,7 +189,7 @@ class ShareActivity : AppCompatActivity() {
             text("Nothing to send. Protected videos stay on this phone.")
             return
         }
-        text("${list.size} file(s), ${mb(list.sumOf { it.file.length() })} MB\nSaved on the other phone in Download/XPlayer.", 14f, color = ContextCompat.getColor(this, R.color.text_secondary))
+        text("${list.size} file(s), ${mb(list.sumOf { it.length() })} MB\nSaved on the other phone in Download/XPlayer.", 14f, color = ContextCompat.getColor(this, R.color.text_secondary))
         qr = ImageView(this)
         root.addView(qr, LinearLayout.LayoutParams(dp(260), dp(260)).apply { gravity = Gravity.CENTER_HORIZONTAL; topMargin = dp(12) })
         codeText = text("", 14f)

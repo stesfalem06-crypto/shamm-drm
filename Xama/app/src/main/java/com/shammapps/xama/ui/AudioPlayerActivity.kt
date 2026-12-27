@@ -272,8 +272,17 @@ class AudioPlayerActivity : AppCompatActivity() {
         if (key == artKey) return
         artKey = key
         if (data != null) {
-            val bmp = try { BitmapFactory.decodeByteArray(data, 0, data.size) } catch (_: Throwable) { null }
-            if (bmp != null) { showArt(bmp); return }
+            val expectedArt = key
+            Thread {
+                val bmp = try {
+                    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    BitmapFactory.decodeByteArray(data, 0, data.size, bounds)
+                    val sample = com.shammapps.xama.util.ThumbBudget.sampleSize(bounds.outWidth, 720)
+                    BitmapFactory.decodeByteArray(data, 0, data.size, BitmapFactory.Options().apply { inSampleSize = sample })
+                } catch (_: Throwable) { null }
+                runOnUiThread { if (artKey == expectedArt && bmp != null) showArt(bmp) }
+            }.start()
+            return
         }
         showArt(null)
         val uri = item.localConfiguration?.uri ?: item.requestMetadata.mediaUri ?: return

@@ -45,6 +45,7 @@ import com.shammapps.xama.data.VideoFolder
 import com.shammapps.xama.data.VideoRepository
 import com.shammapps.xama.data.WatchHistory
 import com.shammapps.xama.player.PlaybackService
+import com.shammapps.xama.security.SecurityGuard
 import java.util.concurrent.Executors
 
 /**
@@ -109,6 +110,8 @@ class MainActivity : AppCompatActivity() {
     /** Liked / Favorites category per tab (null = All/Folders). */
     private val special = HashMap<Tab, String>()
     private var pendingFolderName: String? = null
+    private var pendingReelsFolder: String? = null
+    private var pendingMusicFolder: String? = null
     private var gridMode = false
     private var sort = Sort.DATE
     private var sortDescending = true
@@ -131,6 +134,25 @@ class MainActivity : AppCompatActivity() {
     }
     private val miniListener = object : Player.Listener {
         override fun onEvents(player: Player, events: Player.Events) = bindMiniPlayer()
+    }
+
+    private var pendingHide: LocalVideo? = null
+    private val deleteLauncher = registerForActivityResult(
+        ActivityResultContracts.StartIntentSenderForResult()
+    ) { result ->
+        val video = pendingHide
+        pendingHide = null
+        if (video == null || result.resultCode != RESULT_OK) {
+            Toast.makeText(this, "Could not move that file", Toast.LENGTH_SHORT).show()
+            return@registerForActivityResult
+        }
+        Thread {
+            val ok = com.shammapps.xama.privatefolder.PrivateStore.hide(this, video)
+            runOnUiThread {
+                Toast.makeText(this, if (ok) "Moved to Private Folder" else "Could not move that file", Toast.LENGTH_SHORT).show()
+                if (ok) reloadAsync(force = true)
+            }
+        }.start()
     }
 
     private val permissionLauncher = registerForActivityResult(
@@ -161,6 +183,8 @@ class MainActivity : AppCompatActivity() {
         savedInstanceState?.let { s ->
             tab = Tab.values().getOrElse(s.getInt(STATE_TAB, 0)) { Tab.VIDEOS }
             pendingFolderName = s.getString(STATE_FOLDER)
+            pendingReelsFolder = s.getString("reels_folder")
+            pendingMusicFolder = s.getString("music_folder")
             query = s.getString(STATE_QUERY).orEmpty()
             searchOpen = query.isNotEmpty()
         }
@@ -285,6 +309,8 @@ class MainActivity : AppCompatActivity() {
         super.onSaveInstanceState(outState)
         outState.putInt(STATE_TAB, tab.ordinal)
         outState.putString(STATE_FOLDER, openFolder?.name)
+        outState.putString("reels_folder", openReelsFolder?.name)
+        outState.putString("music_folder", openMusicFolder?.name)
         outState.putString(STATE_QUERY, query)
     }
 
@@ -332,14 +358,34 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun mediaPermissions(): Array<String> =
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        if (Build.VERSION.SDK_INT >= 34) {
+            arrayOf(
+                Manifest.permission.READ_MEDIA_VIDEO,
+                Manifest.permission.READ_MEDIA_AUDIO,
+                Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED,
+            )
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             arrayOf(Manifest.permission.READ_MEDIA_VIDEO, Manifest.permission.READ_MEDIA_AUDIO)
         } else {
             arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
         }
 
-    private fun missingPermissions(): List<String> = mediaPermissions().filter {
-        ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED
+    private fun missingPermissions(): List<String> {
+        if (Build.VERSION.SDK_INT >= 34) {
+            val video = ContextCompat.checkSelfPermission(this, Manifest.permission.READ_MEDIA_VIDEO) == PackageManager.PERMISSION_GRANTED
+            val selected = ContextCompat.checkSelfPermission(this, Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED) == PackageManager.PERMISSION_GRANTED
+            val audio = ContextCompat.checkSelfPermission(this, Manifest.permission.READ_MEDIA_AUDIO) == PackageManager.PERMISSION_GRANTED
+            val missing = ArrayList<String>()
+            if (!video && !selected) {
+                missing += Manifest.permission.READ_MEDIA_VIDEO
+                missing += Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED
+            }
+            if (!audio) missing += Manifest.permission.READ_MEDIA_AUDIO
+            return missing
+        }
+        return mediaPermissions().filter {
+            ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED
+        }
     }
 
     private fun ensurePermission() {
@@ -405,7 +451,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun publishLibrary(items: List<LocalVideo>, force: Boolean) {
         val publicItems = com.shammapps.xama.privatefolder.PrivateStore.filterPublic(this, items)
-        val newSig = publicItems.joinToString("|") { it.id + ":" + it.title }
+        val newSig = publicItems.fold(1) { acc, it -> 31 * acc + it.id.hashCode() + it.title.hashCode() }.toString()
         val changed = newSig != signature || !hasLoadedOnce || force
         hasLoadedOnce = true
         LibraryCache.update(publicItems)
@@ -414,7 +460,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun applyLibrary(items: List<LocalVideo>) {
         allItems = items
-        signature = items.joinToString("|") { it.id + ":" + it.title }
+        signature = items.fold(1) { acc, it -> 31 * acc + it.id.hashCode() + it.title.hashCode() }.toString()
         videos = items.filter { !it.isAudio && !it.isPdf }
         docs = items.filter { it.isPdf }
         audio = items.filter { it.isAudio }
@@ -428,6 +474,14 @@ class MainActivity : AppCompatActivity() {
         pendingFolderName?.let { name ->
             openFolder = folders.find { it.name == name }
             pendingFolderName = null
+        }
+        pendingReelsFolder?.let { name ->
+            openReelsFolder = reelsFolders().find { it.name == name }
+            pendingReelsFolder = null
+        }
+        pendingMusicFolder?.let { name ->
+            openMusicFolder = musicFolders.find { it.name == name }
+            pendingMusicFolder = null
         }
         render()
     }
@@ -491,7 +545,10 @@ class MainActivity : AppCompatActivity() {
         tab = t
         openFolder = null
         openMusicFolder = null
+        openReelsFolder = null
         updateNav()
+        if (t == Tab.PROTECTED) SecurityGuard.enableScreenshotProtection(this)
+        else window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
         render(animate = true)
     }
 
@@ -1054,6 +1111,14 @@ class MainActivity : AppCompatActivity() {
             Thread {
                 val ok = com.shammapps.xama.privatefolder.PrivateStore.hide(this, v)
                 runOnUiThread {
+                    if (!ok) {
+                        val consent = com.shammapps.xama.privatefolder.PrivateStore.deleteConsent(this, v)
+                        if (consent != null) {
+                            pendingHide = v
+                            deleteLauncher.launch(androidx.activity.result.IntentSenderRequest.Builder(consent).build())
+                            return@runOnUiThread
+                        }
+                    }
                     Toast.makeText(this, if (ok) "Moved to Private Folder" else "Could not move that file", Toast.LENGTH_SHORT).show()
                     if (ok) reloadAsync(force = true)
                 }

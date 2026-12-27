@@ -57,8 +57,11 @@ class PdfViewerActivity : AppCompatActivity() {
     private var contentKey: ByteArray? = null
     private var pageCount = 0
     private var renderWidth = 1080
-    private val pages = object : LruCache<Int, Bitmap>(4) {}
+    private val pages = object : LruCache<Int, Bitmap>(20 * 1024) {
+        override fun sizeOf(key: Int, value: Bitmap): Int = (value.byteCount / 1024).coerceAtLeast(1)
+    }
     @Volatile private var closed = false
+    private var captureWatch: com.shammapps.xama.security.CaptureWatch? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -78,7 +81,13 @@ class PdfViewerActivity : AppCompatActivity() {
         val iv = intent.getStringExtra(EXTRA_IV).orEmpty()
         findViewById<TextView>(R.id.pdfTitle).text = intent.getStringExtra(EXTRA_TITLE) ?: "Document"
         findViewById<View>(R.id.pdfBack).setOnClickListener { finish() }
-        renderWidth = (resources.displayMetrics.widthPixels * 1.5f).toInt().coerceIn(800, 2000)
+        val lowRam = (getSystemService(ACTIVITY_SERVICE) as android.app.ActivityManager).isLowRamDevice
+        renderWidth = (resources.displayMetrics.widthPixels * 1.5f).toInt().coerceIn(800, if (lowRam) 1080 else 2000)
+        File(noBackupFilesDir, "d").listFiles()?.forEach { it.delete() }
+        captureWatch = com.shammapps.xama.security.CaptureWatch(this) {
+            Toast.makeText(this, "Protected documents can't open while the screen is being cast or mirrored.", Toast.LENGTH_LONG).show()
+            finish()
+        }.also { it.start() }
         WatchHistory.record(this, id)
 
         io.execute {
@@ -214,6 +223,7 @@ class PdfViewerActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        captureWatch?.stop()
         super.onDestroy()
         closed = true
         main.removeCallbacksAndMessages(null)

@@ -16,6 +16,7 @@ class PrivateFolderTest {
         assertFalse(hash.contains("2580"))
         assertTrue(PrivatePin.isFourDigitPin("2580"))
         assertFalse(PrivatePin.isFourDigitPin("258"))
+        assertFalse(PrivatePin.verify("2580", "zz", hash))
     }
 
     @Test

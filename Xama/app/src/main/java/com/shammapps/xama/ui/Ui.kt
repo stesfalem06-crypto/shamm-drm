@@ -99,6 +99,11 @@ class OptionSheet(private val context: Context, title: String, subtitle: String?
             com.shammapps.xama.security.SecurityGuard.protectWindow(dialog.window)
             com.shammapps.xama.security.SecurityGuard.enableScreenshotProtection(activity)
         }
+        dialog.setOnShowListener {
+            if (activity != null && activity.window.attributes.flags and android.view.WindowManager.LayoutParams.FLAG_SECURE != 0) {
+                com.shammapps.xama.security.SecurityGuard.protectWindow(dialog.window)
+            }
+        }
         dialog.show()
     }
 }

@@ -23,6 +23,7 @@ import java.util.UUID
 object FeedbackStore {
     private val lock = Any()
     @Volatile private var cached: FeedbackFormat.FileDoc? = null
+    private val writer = java.util.concurrent.Executors.newSingleThreadExecutor()
 
     fun load(context: Context): FeedbackFormat.FileDoc {
         cached?.let { return it }
@@ -96,7 +97,8 @@ object FeedbackStore {
                 ),
                 updated,
             )
-            writeAll(context, next, video)
+            val app = context.applicationContext
+            writer.execute { writeAll(app, next, video) }
             cached = next
             return FeedbackFormat.find(next, video.id) ?: updated
         }

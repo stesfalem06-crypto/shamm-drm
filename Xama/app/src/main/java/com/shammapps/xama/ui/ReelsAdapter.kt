@@ -227,6 +227,7 @@ class ReelsAdapter(
         }
         holder.topVolumePanel.visibility = View.GONE
         bindTopVolume(holder)
+        if (holder.wantPlaying) activate(holder)
         holder.timePos.text = "0:00"
         holder.timeDur.text = if (video.durationMs > 0) Ui.formatDuration(video.durationMs) else "0:00"
         holder.centerIcon.animate().cancel()
@@ -385,7 +386,17 @@ class ReelsAdapter(
             )
             .setTargetBufferBytes(if (lowRam) 2 * 1024 * 1024 else 4 * 1024 * 1024)
             .build()
-        val exo = ExoPlayer.Builder(ctx, renderers).setLoadControl(loadControl).build()
+        val exo = ExoPlayer.Builder(ctx, renderers)
+            .setLoadControl(loadControl)
+            .setAudioAttributes(
+                androidx.media3.common.AudioAttributes.Builder()
+                    .setUsage(androidx.media3.common.C.USAGE_MEDIA)
+                    .setContentType(androidx.media3.common.C.AUDIO_CONTENT_TYPE_MOVIE)
+                    .build(),
+                true,
+            )
+            .setHandleAudioBecomingNoisy(true)
+            .build()
         holder.player = exo
         holder.playerView.player = exo
         exo.addListener(object : Player.Listener {

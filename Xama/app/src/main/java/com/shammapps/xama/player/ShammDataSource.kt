@@ -42,11 +42,10 @@ class ShammDataSource(
         if (bytesRemaining == 0L) return C.RESULT_END_OF_INPUT
         val toRead = CtrSeek.clampRead(length, bytesRemaining)
         if (toRead == 0) return C.RESULT_END_OF_INPUT
-        if (scratch.size != toRead) scratch = ByteArray(toRead)
+        if (scratch.size < CtrSeek.MAX_READ) scratch = ByteArray(CtrSeek.MAX_READ)
 
         val read = file!!.read(scratch, 0, toRead)
         if (read == -1) return C.RESULT_END_OF_INPUT
-        if (read != scratch.size) scratch = scratch.copyOf(read)
 
         val rc = NativeCrypto.shamm_ctr_crypt(
             contentKey, NativeCrypto.KEY_LEN,

@@ -36,6 +36,12 @@ object ThumbLoader {
     }
     /** Remembers audio files with no embedded art so we don't retry them. */
     private val noArt = HashSet<String>()
+    private val jobs = java.util.WeakHashMap<ImageView, java.util.concurrent.Future<*>>()
+
+    fun cancel(into: ImageView) {
+        synchronized(jobs) { jobs.remove(into)?.cancel(true) }
+        into.tag = null
+    }
 
     fun load(context: Context, video: LocalVideo, into: ImageView, tagKey: Any) {
         if (video.isEncrypted) {
@@ -77,7 +83,10 @@ object ThumbLoader {
         if (video.isAudio && synchronized(noArt) { key in noArt }) return
 
         val app = context.applicationContext
-        pool.execute {
+        cancel(into)
+        into.tag = tagKey
+        val future = pool.submit {
+            if (into.tag != tagKey) return@submit
             val bmp = extract(app, video, 320)
             if (bmp != null) {
                 synchronized(cache) { cache.put(key, bmp) }
@@ -91,6 +100,7 @@ object ThumbLoader {
                 }
             }
         }
+        synchronized(jobs) { jobs[into] = future }
     }
 
     fun invalidate(id: String) {
@@ -136,7 +146,10 @@ object ThumbLoader {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
         val sample = ThumbBudget.sampleSize(bounds.outWidth, maxW)
-        return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })
+        return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply {
+            inSampleSize = sample
+            inPreferredConfig = Bitmap.Config.RGB_565
+        })
     }
 
     private fun frame(r: MediaMetadataRetriever, maxW: Int): Bitmap? {
