@@ -244,7 +244,7 @@ private class PrivateAdapter(
         val tv = TextView(parent.context).apply {
             id = android.R.id.text1
             setPadding(32, 28, 32, 28)
-            setTextColor(0xFFF5F5F7.toInt())
+            setTextColor(androidx.core.content.ContextCompat.getColor(parent.context, R.color.text_primary))
             textSize = 16f
         }
         return H(tv)

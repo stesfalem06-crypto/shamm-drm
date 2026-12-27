@@ -89,8 +89,6 @@ class ReelsAdapter(
         val levelIcon: ImageView = itemView.findViewById(R.id.reelLevelIcon)
         val levelBar: android.widget.ProgressBar = itemView.findViewById(R.id.reelLevelBar)
         val levelText: TextView = itemView.findViewById(R.id.reelLevelText)
-        val sliderBright: SeekBar = itemView.findViewById(R.id.reelSliderBright)
-        val sliderVol: SeekBar = itemView.findViewById(R.id.reelSliderVol)
         var contentKey: ByteArray? = null
         private var progressRunnable: Runnable? = null
 
@@ -154,7 +152,6 @@ class ReelsAdapter(
             syncingVolume = true
             topVolume.progress = pct
             topVolumeText.text = "$pct"
-            sliderVol.progress = pct
             syncingVolume = false
         }
 
@@ -226,7 +223,6 @@ class ReelsAdapter(
         }
         holder.topVolumePanel.visibility = View.GONE
         bindTopVolume(holder)
-        bindSliders(holder)
         holder.timePos.text = "0:00"
         holder.timeDur.text = if (video.durationMs > 0) Ui.formatDuration(video.durationMs) else "0:00"
         holder.centerIcon.animate().cancel()
@@ -246,7 +242,7 @@ class ReelsAdapter(
         })
 
         // Gestures: tap = pause/play; double-tap = like (edges = seek ±10s);
-        // horizontal drag: left half = brightness, right half = volume. Vertical drag = next/prev (pager).
+        // horizontal drag near the top = volume; left-side horizontal drag = brightness.
         val detector = GestureDetector(ctx, object : GestureDetector.SimpleOnGestureListener() {
             override fun onSingleTapConfirmed(e: MotionEvent): Boolean {
                 val p = holder.player ?: return true
@@ -306,10 +302,6 @@ class ReelsAdapter(
                             holder.showLevel(R.drawable.ic_volume, (frac * 100).toInt())
                         } else if (leftSide) {
                             setBrightness(ctx, frac); holder.showLevel(R.drawable.ic_brightness, (frac * 100).toInt())
-                            holder.sliderBright.progress = (frac * 100).toInt()
-                        } else {
-                            setVolumeFraction(ctx, frac); holder.showLevel(R.drawable.ic_volume, (frac * 100).toInt())
-                            holder.syncTopVolume()
                         }
                         return@setOnTouchListener true
                     }
@@ -338,45 +330,10 @@ class ReelsAdapter(
                 if (!fromUser || holder.syncingVolume) return
                 setVolumeFraction(ctx, value / 100f)
                 holder.topVolumeText.text = "$value"
-                holder.sliderVol.progress = value
                 holder.showLevel(R.drawable.ic_volume, value)
             }
             override fun onStartTrackingTouch(sb: SeekBar) { holder.showTopVolume() }
             override fun onStopTrackingTouch(sb: SeekBar) { holder.hideTopVolumeSoon() }
-        })
-    }
-
-    // ---- tiny sliders option ----
-    private fun slidersOn(ctx: Context) = ctx.getSharedPreferences("xama_ui", Context.MODE_PRIVATE).getBoolean("reel_sliders", false)
-
-    private fun bindSliders(holder: ReelHolder) {
-        val ctx = holder.itemView.context
-        fun apply() {
-            val on = slidersOn(ctx)
-            holder.sliderBright.visibility = if (on) View.VISIBLE else View.GONE
-            holder.sliderVol.visibility = if (on) View.VISIBLE else View.GONE
-            holder.sliderBright.progress = (brightness(ctx) * 100).toInt()
-            holder.syncTopVolume()
-            holder.itemView.findViewById<ImageView>(R.id.reelSliders).setColorFilter(if (on) 0xFFFFC107.toInt() else 0xFFFFFFFF.toInt())
-        }
-        apply()
-        holder.itemView.findViewById<View>(R.id.reelSliders).setOnClickListener {
-            ctx.getSharedPreferences("xama_ui", Context.MODE_PRIVATE).edit().putBoolean("reel_sliders", !slidersOn(ctx)).apply()
-            bound.forEach { bindSliders(it) }
-        }
-        holder.sliderBright.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-            override fun onProgressChanged(sb: SeekBar, value: Int, fromUser: Boolean) {
-                if (fromUser) { setBrightness(ctx, value / 100f); holder.showLevel(R.drawable.ic_brightness, value) }
-            }
-            override fun onStartTrackingTouch(sb: SeekBar) {}
-            override fun onStopTrackingTouch(sb: SeekBar) {}
-        })
-        holder.sliderVol.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-            override fun onProgressChanged(sb: SeekBar, value: Int, fromUser: Boolean) {
-                if (fromUser) { setVolumeFraction(ctx, value / 100f); holder.showLevel(R.drawable.ic_volume, value); holder.syncTopVolume() }
-            }
-            override fun onStartTrackingTouch(sb: SeekBar) {}
-            override fun onStopTrackingTouch(sb: SeekBar) {}
         })
     }
 

@@ -232,8 +232,9 @@ class MainActivity : AppCompatActivity() {
 
         findViewById<View>(R.id.rowAbout).setOnClickListener { openAbout() }
         findViewById<View>(R.id.rowUsbSetup).setOnClickListener { openUsbSetup() }
-        findViewById<View>(R.id.rowShareReceive).setOnClickListener { com.shammapps.xama.share.ShareActivity.receive(this) }
-        findViewById<View>(R.id.rowSharePartners).setOnClickListener { com.shammapps.xama.share.ShareActivity.partners(this) }
+        findViewById<View>(R.id.rowShareReceive).setOnClickListener { com.shammapps.xama.share.ShareActivity.hub(this) }
+        findViewById<View>(R.id.rowTheme).setOnClickListener { toggleTheme() }
+        bindThemeLabel()
         findViewById<View>(R.id.rowRescan).setOnClickListener { rescan() }
         findViewById<View>(R.id.rowClearHistory).setOnClickListener {
             WatchHistory.clear(this)
@@ -554,6 +555,7 @@ class MainActivity : AppCompatActivity() {
             ) { toggleViewMode() }
             .add("Connect to shop PC (USB setup)", R.drawable.ic_usb) { openUsbSetup() }
             .add("Private Folder", R.drawable.ic_lock) { openPrivateFolder() }
+            .add("Send / Receive", R.drawable.ic_wifi_share) { com.shammapps.xama.share.ShareActivity.hub(this) }
             .add("About", R.drawable.ic_info) { openAbout() }
             .show()
     }
@@ -794,7 +796,7 @@ class MainActivity : AppCompatActivity() {
                 } else {
                     list.visibility = View.VISIBLE
                     list.layoutManager = if (gridMode) GridLayoutManager(this, gridSpan()) else LinearLayoutManager(this)
-                    list.adapter = MxFolderAdapter(folderList, gridMode, watched) { f ->
+                    list.adapter = MxFolderAdapter(folderList, gridMode, watched, onLong = ::sendFolder) { f ->
                         if (searchOpen) closeSearch()
                         openFolder = f
                         render(animate = true)
@@ -816,7 +818,7 @@ class MainActivity : AppCompatActivity() {
                         list.visibility = View.VISIBLE
                         list.layoutManager = if (gridMode) GridLayoutManager(this, gridSpan()) else LinearLayoutManager(this)
                         // Tap opens the folder's vertical videos; nothing auto-plays.
-                        list.adapter = MxFolderAdapter(fl, gridMode, watched) { f ->
+                        list.adapter = MxFolderAdapter(fl, gridMode, watched, onLong = ::sendFolder) { f ->
                             openReelsFolder = f
                             render(animate = true)
                         }
@@ -847,7 +849,7 @@ class MainActivity : AppCompatActivity() {
                     if (musicFolders.isEmpty()) showEmpty(emptyFor(Tab.MUSIC)) else {
                         list.visibility = View.VISIBLE
                         list.layoutManager = LinearLayoutManager(this)
-                        list.adapter = MxFolderAdapter(sortFolders(musicFolders), false, emptySet(), countLabel = "tracks") { f ->
+                        list.adapter = MxFolderAdapter(sortFolders(musicFolders), false, emptySet(), countLabel = "tracks", onLong = ::sendFolder) { f ->
                             openMusicFolder = f
                             render(animate = true)
                         }
@@ -1052,7 +1054,7 @@ class MainActivity : AppCompatActivity() {
                 }
             }.start()
         }
-        if (!v.isPdf || v.isEncrypted) sheet.add("Share nearby (offline)", R.drawable.ic_wifi_share) {
+        if (!v.isEncrypted && !v.isPdf) sheet.add("Send", R.drawable.ic_wifi_share) {
             com.shammapps.xama.share.ShareActivity.send(this, listOf(v))
         }
         sheet.show()
@@ -1160,6 +1162,25 @@ class MainActivity : AppCompatActivity() {
 
     private fun openPrivateFolder() {
         startActivity(Intent(this, PrivateFolderActivity::class.java))
+    }
+
+    private fun bindThemeLabel() {
+        val light = ThemeStore.isLight(this)
+        findViewById<TextView>(R.id.themeLabel).text = "Theme: ${ThemeStore.label(light)}"
+    }
+
+    private fun toggleTheme() {
+        ThemeStore.setLight(this, !ThemeStore.isLight(this))
+        recreate()
+    }
+
+    private fun sendFolder(folder: com.shammapps.xama.data.VideoFolder) {
+        val items = folder.videos.filter { !it.isEncrypted && !it.isPdf }
+        if (items.isEmpty()) {
+            Toast.makeText(this, "This folder has no shareable videos or music", Toast.LENGTH_SHORT).show()
+            return
+        }
+        com.shammapps.xama.share.ShareActivity.send(this, items)
     }
 
     private fun openVideo(video: LocalVideo, context: List<LocalVideo>) {

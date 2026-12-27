@@ -1,9 +1,7 @@
 package com.shammapps.xama.share
 
 import android.content.Context
-import com.shammapps.xama.crypto.ShammKeyResolver
 import com.shammapps.xama.data.LocalVideo
-import com.shammapps.xama.storage.XamaStorage
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.BufferedInputStream
@@ -49,24 +47,24 @@ object ShareProto {
     val PROTECTED_EXTS = setOf("shammvid", "shammkey", "shammthumb", "shammmeta")
     private val ORDER = listOf("shammvid", "shammkey", "shammthumb", "shammmeta")
 
-    data class OutFile(val file: File, val name: String, val protectedPkg: Boolean, val videoId: String?)
+    data class OutFile(
+        val file: File,
+        val name: String,
+        val protectedPkg: Boolean,
+        val videoId: String?,
+        val relativePath: String = name,
+    )
 
-    /** Builds the send list. Protected items become their full package, meta LAST. */
+    /** Builds the send list. Only unencrypted video and audio are included. */
     fun buildList(ctx: Context, items: List<LocalVideo>): List<OutFile> {
         val out = ArrayList<OutFile>()
-        val dirs = ShammKeyResolver.incomingDirs(ctx)
         for (v in items) {
-            if (v.isEncrypted) {
-                val files = ORDER.mapNotNull { ext -> dirs.map { File(it, "${v.id}.$ext") }.firstOrNull { it.isFile } }
-                if (files.none { it.extension == "shammvid" } || files.none { it.extension == "shammmeta" } ||
-                    files.none { it.extension == "shammkey" }) continue
-                files.forEach { out += OutFile(it, it.name, true, v.id) }
-            } else {
-                val f = File(v.filePath)
-                if (v.filePath.isBlank() || !f.isFile) continue
-                if (f.extension.lowercase() in PROTECTED_EXTS) continue
-                out += OutFile(f, safeName(f.name), false, null)
-            }
+            if (v.isEncrypted || v.isPdf) continue
+            val f = File(v.filePath)
+            if (v.filePath.isBlank() || !f.isFile) continue
+            if (!TransferPack.isShareableName(f.name) || f.extension.lowercase() in PROTECTED_EXTS) continue
+            val rel = TransferPack.relativePath(v.folderName, f.name)
+            out += OutFile(f, safeName(f.name), false, null, rel)
         }
         return out
     }
@@ -124,47 +122,26 @@ class ShareServer(
         val peerName = h.optString("n", "Phone")
         if (peerId.length != 64) { ShareProto.writeLine(out, "NO bad device"); return false }
 
-        // Plain files: fixed partners (max 2, QR code on first share). Protected: family members only.
-        val family = Family.load(ctx, myId)
-        val plain = all.filter { !it.protectedPkg }
-        var prot = all.filter { it.protectedPkg }
+        // Unencrypted files only. The QR pairing code authorizes this batch.
         val notes = ArrayList<String>()
-        if (prot.isNotEmpty()) {
-            if (family?.isMember(peerId) != true || !family.isMember(myId)) {
-                notes += "protected items skipped (that phone isn't in this phone's family group)"
-                prot = emptyList()
-            } else {
-                // Only packages whose key actually includes the receiver (v2 SHK2 recipients).
-                val okIds = prot.mapNotNull { it.videoId }.toSet().filter { id ->
-                    val key = prot.firstOrNull { it.videoId == id && it.file.extension == "shammkey" }?.file
-                    val rec = key?.let { runCatching { ShammKeyResolver.recipients(it.readBytes()) }.getOrNull() }
-                    rec?.any { it.equals(peerId, true) } == true
-                }.toSet()
-                val skipped = prot.mapNotNull { it.videoId }.toSet().size - okIds.size
-                if (skipped > 0) notes += "$skipped protected item(s) skipped (not licensed for that phone – ask the shop to resend for the family)"
-                prot = prot.filter { it.videoId in okIds }
-            }
+        val files = all.filter { !it.protectedPkg && TransferPack.isShareableName(it.file.name) }
+        if (h.optString("c") != code) {
+            ShareProto.writeLine(out, "NO wrong pairing code")
+            listener.onFinished(false, "Not sent: wrong pairing code")
+            return true
         }
-        var plainOk = plain
-        if (plain.isNotEmpty()) {
-            val paired = Pairing.isPaired(ctx, peerId)
-            val familyPeer = family?.isMember(peerId) == true
-            when {
-                paired || familyPeer -> Unit
-                h.optString("c") != code -> { plainOk = emptyList(); notes += "wrong pairing code" }
-                !Pairing.add(ctx, peerId, peerName) -> {
-                    plainOk = emptyList(); notes += "this phone already has ${Pairing.MAX} share partners"
-                }
-            }
-        }
-        val files = prot + plainOk
         if (files.isEmpty()) {
-            ShareProto.writeLine(out, "NO " + (notes.joinToString("; ").ifBlank { "nothing to send" }))
-            listener.onFinished(false, "Not sent: " + notes.joinToString("; "))
+            ShareProto.writeLine(out, "NO nothing to send")
+            listener.onFinished(false, "Not sent: nothing to send")
             return true
         }
         val arr = JSONArray()
-        files.forEach { arr.put(JSONObject().put("n", it.name).put("s", it.file.length()).put("g", if (it.protectedPkg) "protected" else "plain")) }
+        files.forEach {
+            arr.put(
+                JSONObject().put("n", it.name).put("s", it.file.length()).put("g", "plain")
+                    .put("p", it.relativePath)
+            )
+        }
         ShareProto.writeLine(out, "OK " + JSONObject().put("d", myId).put("n", myName).put("files", arr)
             .put("note", notes.joinToString("; ")).toString())
         listener.onStatus("Connected to $peerName")
@@ -226,11 +203,14 @@ class ShareClient(
         if (!stopped) listener.onFinished(false, "Couldn't reach the other phone")
     }
 
-    private fun destFor(name: String, protectedPkg: Boolean): File {
-        val dir = if (protectedPkg) File(ctx.getExternalFilesDir(null), "incoming")
-        else File(XamaStorage.mediaDir(ctx), "Received")
-        dir.mkdirs()
-        return File(dir, ShareProto.safeName(name))
+    private fun destFor(name: String, relative: String, size: Long): File {
+        val root = File(android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS), "XPlayer")
+        val rel = relative.ifBlank { "XPlayer/${ShareProto.safeName(name)}" }
+        val dest = File(TransferPack.destPath(root.absolutePath, rel))
+        dest.parentFile?.mkdirs()
+        if (!dest.exists() || dest.length() == size) return dest
+        val taken = dest.parentFile?.list()?.map { File(dest.parentFile, it).absolutePath }?.toSet().orEmpty()
+        return File(TransferPack.uniquePath(dest.absolutePath, taken))
     }
 
     /** null = retry, else (ok, message). */
@@ -247,25 +227,17 @@ class ShareClient(
             if (resp.startsWith("NO")) return false to ("Refused: " + resp.removePrefix("NO").trim())
             if (!resp.startsWith("OK ")) return null
             val o = JSONObject(resp.removePrefix("OK "))
-            val senderId = o.optString("d").lowercase()
             val senderName = o.optString("n", "Phone")
             val arr = o.getJSONArray("files")
             val files = (0 until arr.length()).map { arr.getJSONObject(it) }
-            val anyPlain = files.any { it.optString("g") != "protected" }
-            if (anyPlain) {
-                val fam = Family.load(ctx, myId)
-                if (fam?.isMember(senderId) != true && !Pairing.add(ctx, senderId, senderName)) {
-                    ShareProto.writeLine(out, "BYE")
-                    return false to "This phone already has ${Pairing.MAX} share partners. Unpair one first (after 30 days)."
-                }
-            }
             val total = files.sumOf { it.optLong("s") }
             var doneBefore = 0L
             val buf = ByteArray(128 * 1024)
             for ((i, f) in files.withIndex()) {
                 val size = f.optLong("s"); val prot = f.optString("g") == "protected"
                 val name = f.optString("n")
-                val target = destFor(name, prot)
+                if (prot || !TransferPack.isShareableName(name)) continue
+                val target = destFor(name, f.optString("p"), size)
                 if (target.isFile && target.length() == size) { doneBefore += size; continue }
                 val part = File(target.path + ".part")
                 if (part.length() > size) part.delete()

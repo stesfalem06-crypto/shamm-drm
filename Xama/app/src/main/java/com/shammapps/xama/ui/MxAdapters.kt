@@ -55,6 +55,7 @@ class MxFolderAdapter(
     private val grid: Boolean,
     private val watched: Set<String>,
     private val countLabel: String = "videos",
+    private val onLong: ((VideoFolder) -> Unit)? = null,
     private val onClick: (VideoFolder) -> Unit,
 ) : RecyclerView.Adapter<MxFolderAdapter.Holder>() {
 
@@ -86,6 +87,10 @@ class MxFolderAdapter(
         holder.badge.visibility = if (newCount > 0) View.VISIBLE else View.GONE
         holder.badge.text = if (grid || newCount <= 1) "NEW" else "$newCount NEW"
         holder.itemView.setOnClickListener { onClick(f) }
+        holder.itemView.setOnLongClickListener {
+            onLong?.invoke(f)
+            onLong != null
+        }
     }
 
     override fun getItemCount() = folders.size

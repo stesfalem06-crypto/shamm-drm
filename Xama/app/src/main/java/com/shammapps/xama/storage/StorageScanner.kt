@@ -59,6 +59,7 @@ class StorageScanner(private val context: Context) {
             "Android/media/com.whatsapp.w4b/WhatsApp Business/Media",
             "Telegram", "Download/Telegram", "Android/media/org.telegram.messenger",
             "imo", "Android/media/com.imo.android.imoim",
+            "Download/XPlayer",
         )
 
         /** Never descend into these (huge, no user media). */

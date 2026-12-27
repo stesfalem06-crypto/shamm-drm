@@ -128,7 +128,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="6dp"
-            android:text="Double-tap to like · Swipe sideways for brightness/volume · Top slider for volume"
+            android:text="Double-tap to like · Swipe left for brightness · Drag near the top for volume"
             android:textColor="#99FFFFFF"
             android:textSize="12sp"/>
 
@@ -203,16 +203,6 @@
             android:fontFamily="sans-serif-medium"/>
     </LinearLayout>
 
-    <!-- Tiny sliders (optional): brightness left, volume right -->
-    <SeekBar android:id="@+id/reelSliderBright" android:layout_width="160dp" android:layout_height="28dp"
-        android:layout_gravity="start|center_vertical" android:layout_marginStart="-62dp"
-        android:rotation="270" android:max="100" android:visibility="gone"
-        android:progressTint="#FFFFFF" android:thumbTint="#FFFFFF" android:progressBackgroundTint="#44FFFFFF"/>
-    <SeekBar android:id="@+id/reelSliderVol" android:layout_width="160dp" android:layout_height="28dp"
-        android:layout_gravity="end|center_vertical" android:layout_marginEnd="-62dp"
-        android:rotation="270" android:max="100" android:visibility="gone"
-        android:progressTint="@color/accent" android:thumbTint="@color/accent" android:progressBackgroundTint="#44FFFFFF"/>
-
     <!-- Right action column -->
     <LinearLayout
         android:layout_width="wrap_content"
@@ -239,10 +229,6 @@
             android:src="@drawable/ic_comment" app:tint="#FFFFFF" android:contentDescription="Comments"/>
         <TextView android:id="@+id/reelRateLabel" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Comment"
             android:textColor="#FFFFFF" android:textSize="11sp" android:shadowColor="#99000000" android:shadowRadius="4"/>
-        <ImageButton android:id="@+id/reelSliders" android:layout_width="52dp" android:layout_height="52dp"
-            android:layout_marginTop="10dp" android:padding="13dp" android:scaleType="fitCenter"
-            android:background="?attr/selectableItemBackgroundBorderless"
-            android:src="@drawable/ic_tune" app:tint="#FFFFFF" android:contentDescription="Brightness and volume sliders"/>
     </LinearLayout>
 
 </FrameLayout>

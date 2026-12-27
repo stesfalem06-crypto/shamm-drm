@@ -1607,6 +1607,12 @@ class PlayerActivity : AppCompatActivity() {
             current?.let { FeedbackUi.show(this, it, { bindMarks(it) }) { hideSystemBars() } }
         }
         if (!intent.getBooleanExtra(PrivateFolderActivity.EXTRA_PRIVATE, false)) {
+            val playing = current
+            if (playing != null && !playing.isEncrypted) {
+                sheet.add("Send", R.drawable.ic_wifi_share) {
+                    com.shammapps.xama.share.ShareActivity.send(this, listOf(playing))
+                }
+            }
             sheet.add("Move to Private Folder", R.drawable.ic_lock) {
                 val item = current ?: return@add
                 if (!com.shammapps.xama.privatefolder.PrivateStore.isConfigured(this)) {

@@ -54,7 +54,10 @@ object FeedbackUi {
             starButtons.forEachIndexed { i, b ->
                 val on = i < rating
                 b.setImageResource(if (on) R.drawable.ic_star else R.drawable.ic_star_outline)
-                b.setColorFilter(if (on) 0xFFFFC107.toInt() else 0xFFFFFFFF.toInt())
+                b.setColorFilter(
+                    if (on) 0xFFFFC107.toInt()
+                    else androidx.core.content.ContextCompat.getColor(activity, R.color.text_primary)
+                )
             }
         }
 
@@ -83,7 +86,7 @@ object FeedbackUi {
             if (comments.isEmpty()) {
                 commentsBox.addView(TextView(activity).apply {
                     text = "No comments yet. Be the first."
-                    setTextColor(0x99FFFFFF.toInt())
+                    setTextColor(androidx.core.content.ContextCompat.getColor(activity, R.color.text_muted))
                     textSize = 14f
                     gravity = Gravity.CENTER
                     setPadding(0, Ui.dp(activity, 28), 0, 0)
@@ -92,7 +95,7 @@ object FeedbackUi {
                 comments.asReversed().forEach { c ->
                     commentsBox.addView(TextView(activity).apply {
                         text = c.text
-                        setTextColor(0xFFF5F5F7.toInt())
+                        setTextColor(androidx.core.content.ContextCompat.getColor(activity, R.color.text_primary))
                         textSize = 15f
                         setPadding(0, Ui.dp(activity, 10), 0, Ui.dp(activity, 10))
                     })

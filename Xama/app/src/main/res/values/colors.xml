@@ -1,24 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Surfaces (dark, slightly warm) -->
-    <color name="bg_dark">#0B0F14</color>
-    <color name="bg_panel">#121821</color>
-    <color name="bg_elevated">#1A2230</color>
-    <color name="surface_high">#232D3D</color>
-    <color name="stroke">#1AFFFFFF</color>
-    <color name="stroke_strong">#33FFFFFF</color>
+    <!-- Light theme surfaces. Dark values live in values-night. -->
+    <color name="bg_dark">#F4F6F8</color>
+    <color name="bg_panel">#FFFFFF</color>
+    <color name="bg_elevated">#EEF2F6</color>
+    <color name="surface_high">#E4EAF1</color>
+    <color name="stroke">#1F000000</color>
+    <color name="stroke_strong">#33000000</color>
 
-    <!-- Accent: refined warm orange with a deeper partner for gradients -->
-    <color name="accent">#2F8CFF</color>
-    <color name="accent_light">#5AA5FF</color>
-    <color name="accent_deep">#1565D8</color>
+    <color name="accent">#1565D8</color>
+    <color name="accent_light">#0D47A1</color>
+    <color name="accent_deep">#0B3D91</color>
     <color name="accent_soft">#332F8CFF</color>
     <color name="accent_glow">#1F2F8CFF</color>
 
-    <!-- Text -->
-    <color name="text_primary">#F5F5F7</color>
-    <color name="text_secondary">#AEB6C4</color>
-    <color name="text_muted">#788396</color>
+    <color name="text_primary">#12161C</color>
+    <color name="text_secondary">#3D4654</color>
+    <color name="text_muted">#5C6778</color>
 
-    <color name="badge_new">#FF4D4F</color>
-    <color name="nav_bar">#0F141B</color>
+    <color name="badge_new">#D32F2F</color>
+    <color name="nav_bar">#FFFFFF</color>
 </resources>

@@ -56,12 +56,14 @@ class ShareActivity : AppCompatActivity() {
         private const val EXTRA_MODE = "mode"
         private const val EXTRA_IDS = "ids"
 
-        fun send(ctx: Context, items: List<LocalVideo>) =
+        fun send(ctx: Context, items: List<LocalVideo>) {
+            val shareable = items.filter { !it.isEncrypted && !it.isPdf }
             ctx.startActivity(Intent(ctx, ShareActivity::class.java).putExtra(EXTRA_MODE, "send")
-                .putStringArrayListExtra(EXTRA_IDS, ArrayList(items.map { it.id })))
+                .putStringArrayListExtra(EXTRA_IDS, ArrayList(shareable.map { it.id })))
+        }
 
         fun receive(ctx: Context) = ctx.startActivity(Intent(ctx, ShareActivity::class.java).putExtra(EXTRA_MODE, "receive"))
-        fun partners(ctx: Context) = ctx.startActivity(Intent(ctx, ShareActivity::class.java).putExtra(EXTRA_MODE, "partners"))
+        fun hub(ctx: Context) = ctx.startActivity(Intent(ctx, ShareActivity::class.java).putExtra(EXTRA_MODE, "hub"))
     }
 
     private val main = Handler(Looper.getMainLooper())
@@ -91,13 +93,14 @@ class ShareActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         val scroll = ScrollView(this).apply { setBackgroundColor(ContextCompat.getColor(this@ShareActivity, R.color.bg_dark)) }
+        scroll.tag = "shareRoot"
         root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(28), dp(20), dp(28)) }
         scroll.addView(root)
         setContentView(scroll)
         when (intent.getStringExtra(EXTRA_MODE)) {
             "send" -> buildSend()
             "receive" -> buildReceive()
-            else -> buildPartners()
+            else -> buildHub()
         }
     }
 
@@ -115,7 +118,7 @@ class ShareActivity : AppCompatActivity() {
 
     // ------------------------------------------------------------------ UI helpers
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
-    private fun text(t: String, size: Float = 15f, bold: Boolean = false, color: Int = Color.WHITE) = TextView(this).apply {
+    private fun text(t: String, size: Float = 15f, bold: Boolean = false, color: Int = ContextCompat.getColor(this, R.color.text_primary)) = TextView(this).apply {
         text = t; textSize = size; setTextColor(color); if (bold) setTypeface(typeface, android.graphics.Typeface.BOLD)
         setPadding(0, dp(6), 0, dp(6)); root.addView(this)
     }
@@ -125,8 +128,8 @@ class ShareActivity : AppCompatActivity() {
     private fun progressViews() {
         progress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply { max = 1000; visibility = View.GONE }
         root.addView(progress, LinearLayout.LayoutParams(-1, dp(10)).apply { topMargin = dp(12) })
-        progressText = text("", 13f, color = 0xFFB0B0B0.toInt())
-        status = text("", 14f, color = 0xFFE0E0E0.toInt())
+        progressText = text("", 13f, color = ContextCompat.getColor(this, R.color.text_secondary))
+        status = text("", 14f, color = ContextCompat.getColor(this, R.color.text_primary))
     }
     private fun setStatus(t: String) { main.post { status.text = t } }
 
@@ -152,6 +155,7 @@ class ShareActivity : AppCompatActivity() {
                 if (ok) progress.progress = 1000
                 client?.received?.takeIf { it.isNotEmpty() }?.let { files ->
                     MediaScannerConnection.scanFile(this@ShareActivity, files.map { it.absolutePath }.toTypedArray(), null, null)
+                    com.shammapps.xama.privatefolder.PrivateStore.libraryDirty = true
                 }
                 Toast.makeText(this@ShareActivity, text, Toast.LENGTH_LONG).show()
             }
@@ -177,20 +181,12 @@ class ShareActivity : AppCompatActivity() {
         val ids = intent.getStringArrayListExtra(EXTRA_IDS) ?: arrayListOf()
         val items = LibraryCache.byIds(ids)
         val list = ShareProto.buildList(this, items)
-        text("Share nearby (offline)", 22f, true)
+        text("Send", 22f, true)
         if (list.isEmpty()) {
-            text("Nothing to send. This file can't be shared (it may be missing).")
+            text("Nothing to send. Protected videos stay on this phone.")
             return
         }
-        val prot = list.any { it.protectedPkg }
-        text("${items.joinToString { it.title }}\n${list.size} file(s), ${mb(list.sumOf { it.file.length() })} MB", 14f, color = 0xFFB0B0B0.toInt())
-        if (prot) {
-            val fam = Family.load(this, myId)
-            text(if (fam?.active == true && fam.others(myId).isNotEmpty())
-                "Protected: can only go to your family phones: " + fam.others(myId).joinToString { it.model }
-            else "Protected movies can only be shared inside a family group registered at the shop. This phone has no family group.",
-                13f, color = 0xFFFFC107.toInt())
-        }
+        text("${list.size} file(s), ${mb(list.sumOf { it.file.length() })} MB\nSaved on the other phone in Download/XPlayer.", 14f, color = ContextCompat.getColor(this, R.color.text_secondary))
         qr = ImageView(this)
         root.addView(qr, LinearLayout.LayoutParams(dp(260), dp(260)).apply { gravity = Gravity.CENTER_HORIZONTAL; topMargin = dp(12) })
         codeText = text("", 14f)
@@ -250,7 +246,7 @@ class ShareActivity : AppCompatActivity() {
             .put("t", if (wpa3) "wpa3" else "wpa2").put("h", ip ?: "").put("o", ShareProto.PORT).put("c", code).put("d", myId)
         qr.setImageBitmap(qrBitmap(payload.toString(), dp(260)))
         codeText.text = buildString {
-            append("On the other phone: Me → Receive from nearby X Player → Scan QR.\n")
+            append("On the other phone: Send / Receive → Receive → Scan QR.\n")
             if (ssid.isNotEmpty()) append("Hotspot: $ssid\nPassword: $pass\n") else append("Same Wi-Fi mode\n")
             append("Address: ${ip ?: "?"}\nPairing code: $code")
         }
@@ -276,9 +272,8 @@ class ShareActivity : AppCompatActivity() {
 
     // ------------------------------------------------------------------ RECEIVE
     private fun buildReceive() {
-        text("Receive from nearby X Player", 22f, true)
-        text("Works without internet. On the sending phone choose “Share nearby” on a video or song, then scan its QR code here.\n" +
-            "Protected movies arrive only if both phones are in the same family group registered at the shop.", 13f, color = 0xFFB0B0B0.toInt())
+        text("Receive", 22f, true)
+        text("Works without internet. Scan the QR on the sending phone. Files arrive together in Download/XPlayer.", 13f, color = ContextCompat.getColor(this, R.color.text_secondary))
         button("Scan QR code") {
             scan.launch(ScanOptions().setDesiredBarcodeFormats(ScanOptions.QR_CODE).setPrompt("Scan the QR on the sending phone")
                 .setBeepEnabled(false).setOrientationLocked(false))
@@ -305,9 +300,6 @@ class ShareActivity : AppCompatActivity() {
         val ssid = o.optString("s"); val pass = o.optString("p"); val host = o.optString("h")
         val port = o.optInt("o", ShareProto.PORT); val code = o.optString("c")
         val senderId = o.optString("d").lowercase()
-        if (senderId.length == 64 && !Pairing.hasRoomFor(this, senderId) && Family.load(this, myId)?.isMember(senderId) != true) {
-            setStatus("This phone already has ${Pairing.MAX} share partners. Protected family shares still work; plain files need a free partner slot.")
-        }
         if (ssid.isEmpty()) { startClient(SocketFactory.getDefault(), host, port, code); return }
         withPerms { joinHotspot(ssid, pass, o.optString("t") == "wpa3") { factory, gateway ->
             startClient(factory, host.ifBlank { gateway ?: "" }, port, code)
@@ -361,32 +353,32 @@ class ShareActivity : AppCompatActivity() {
         client = ShareClient(this, factory, host, port, code, myId, myName, listener).also { it.start() }
     }
 
-    // ------------------------------------------------------------------ PARTNERS
-    private fun buildPartners() {
-        root.removeAllViews()
-        text("Share partners & family", 22f, true)
-        text("This phone's ID: ${myId.take(12)}…", 12f, color = 0xFF909090.toInt())
-        val fam = Family.load(this, myId)
-        text("Family group (protected movies)", 16f, true)
-        if (fam == null || !fam.active) {
-            text(if (fam?.status == "removed") "This phone was removed from its family group." else
-                "No family group. Ask your shop to register up to 3 family phones.", 13f, color = 0xFFB0B0B0.toInt())
-        } else {
-            text("${fam.shopName} · ${fam.members.size}/${fam.phonesMax} phones" + if (fam.source == "weekly-pass") " · from weekly pass" else "", 13f)
-            fam.members.forEach { m -> text("• ${m.model}" + if (m.deviceId == myId) " (this phone)" else "", 14f) }
+    private fun buildHub() {
+        text("Send / Receive", 22f, true)
+        text("Offline transfer over hotspot or the same Wi-Fi. Protected videos are not sent.", 13f, color = ContextCompat.getColor(this, R.color.text_secondary))
+        button("Send") { pickToSend() }
+        button("Receive") {
+            root.removeAllViews()
+            buildReceive()
         }
-        text("Fixed partners (normal videos & music) – max ${Pairing.MAX}", 16f, true)
-        val peers = Pairing.peers(this)
-        if (peers.isEmpty()) text("None yet. The first phone you share with by QR becomes a partner.", 13f, color = 0xFFB0B0B0.toInt())
-        val df = DateFormat.getDateInstance(DateFormat.MEDIUM)
-        peers.forEach { p ->
-            text("• ${p.name}  (paired ${df.format(Date(p.pairedAt))})", 14f)
-            if (Pairing.canUnpair(p)) button("Unpair ${p.name}") {
-                MaterialAlertDialogBuilder(this).setTitle("Unpair ${p.name}?")
-                    .setMessage("You can pair a new phone afterwards; it will also stay fixed for 30 days.")
-                    .setPositiveButton("Unpair") { _, _ -> Pairing.remove(this, p.deviceId); buildPartners() }
-                    .setNegativeButton("Cancel", null).show()
-            } else text("   Can be unpaired from ${df.format(Date(Pairing.unpairAvailableAt(p)))}", 12f, color = 0xFF909090.toInt())
+    }
+
+    private fun pickToSend() {
+        val choices = LibraryCache.items.filter { !it.isEncrypted && !it.isPdf && it.filePath.isNotBlank() }
+        if (choices.isEmpty()) {
+            Toast.makeText(this, "No shareable videos or music", Toast.LENGTH_SHORT).show()
+            return
         }
+        val checked = BooleanArray(choices.size)
+        MaterialAlertDialogBuilder(this)
+            .setTitle("Choose files")
+            .setMultiChoiceItems(choices.map { it.title }.toTypedArray(), checked) { _, which, on -> checked[which] = on }
+            .setPositiveButton("Send") { _, _ ->
+                val picked = choices.filterIndexed { i, _ -> checked[i] }
+                if (picked.isEmpty()) Toast.makeText(this, "Select at least one file", Toast.LENGTH_SHORT).show()
+                else send(this, picked)
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
     }
 }
