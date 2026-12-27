@@ -127,6 +127,10 @@ object FeedbackUi {
         reload()
 
         dialog.setContentView(root)
+        if (video.isEncrypted) {
+            com.shammapps.xama.security.SecurityGuard.protectWindow(dialog.window)
+            com.shammapps.xama.security.SecurityGuard.enableScreenshotProtection(activity)
+        }
         dialog.setCanceledOnTouchOutside(true)
         dialog.window?.setSoftInputMode(
             WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE or

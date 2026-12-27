@@ -93,5 +93,12 @@ class OptionSheet(private val context: Context, title: String, subtitle: String?
         return this
     }
 
-    fun show() = dialog.show()
+    fun show() {
+        val activity = context as? android.app.Activity
+        if (activity != null && activity.window.attributes.flags and android.view.WindowManager.LayoutParams.FLAG_SECURE != 0) {
+            com.shammapps.xama.security.SecurityGuard.protectWindow(dialog.window)
+            com.shammapps.xama.security.SecurityGuard.enableScreenshotProtection(activity)
+        }
+        dialog.show()
+    }
 }

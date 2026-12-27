@@ -32,7 +32,13 @@ class ShammKeyResolver(private val context: Context) {
             wrapped, wrapped.size, deviceKey, NativeCrypto.KEY_LEN, contentKey, NativeCrypto.KEY_LEN
         )
         NativeCrypto.shamm_wipe(deviceKey, NativeCrypto.KEY_LEN)
-        if (rc2 != 0) return null
+        deviceKey.fill(0)
+        fingerprint.fill(0)
+        wrapped.fill(0)
+        if (rc2 != 0) {
+            contentKey.fill(0)
+            return null
+        }
 
         val iv = android.util.Base64.decode(ivBase64, android.util.Base64.DEFAULT)
         return ResolvedVideo(videoFile, contentKey, iv)

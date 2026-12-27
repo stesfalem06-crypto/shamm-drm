@@ -25,6 +25,9 @@ class ReelsActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (intent.getBooleanExtra(PrivateFolderActivity.EXTRA_PRIVATE, false)) {
+            SecurityGuard.enableScreenshotProtection(this)
+        }
         setContentView(R.layout.activity_reels)
 
         // Back always returns to library (never kills the process)
@@ -62,6 +65,11 @@ class ReelsActivity : AppCompatActivity() {
             SecurityGuard.enableScreenshotProtection(this)
             if (SecurityGuard.isEnvironmentCompromised(this)) {
                 Toast.makeText(this, "This device can't play protected videos.", Toast.LENGTH_LONG).show()
+                finish()
+                return
+            }
+            if (videos.any { it.isEncrypted } && SecurityGuard.hasCaptureDisplay(this)) {
+                Toast.makeText(this, "Protected videos can't play while the screen is being cast or mirrored.", Toast.LENGTH_LONG).show()
                 finish()
                 return
             }
@@ -126,6 +134,14 @@ class ReelsActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        if (videos.any { it.isEncrypted }) {
+            SecurityGuard.enableScreenshotProtection(this)
+            if (SecurityGuard.hasCaptureDisplay(this)) {
+                Toast.makeText(this, "Protected videos can't play while the screen is being cast or mirrored.", Toast.LENGTH_LONG).show()
+                finish()
+                return
+            }
+        }
         if (!::pager.isInitialized) return
         val holder = recycler()?.findViewHolderForAdapterPosition(pager.currentItem)
         if (holder is ReelsAdapter.ReelHolder) adapter.setPlaying(holder, true)

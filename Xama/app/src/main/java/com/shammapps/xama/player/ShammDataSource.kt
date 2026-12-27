@@ -8,14 +8,9 @@ import com.shammapps.xama.crypto.NativeCrypto
 import java.io.RandomAccessFile
 
 /**
- * Feeds ExoPlayer decrypted bytes straight from an encrypted .shammvid file
- * without ever writing a decrypted copy to disk. Because the video body is
- * AES-256-CTR (see crypto-core/src/lib.rs for why CTR was chosen over GCM),
- * this can serve ANY byte range on request - which is exactly what makes
- * seeking/scrubbing through a protected video work smoothly.
- *
- * contentKey should already be wiped (NativeCrypto.shamm_wipe) by the
- * caller once playback ends or this source is closed.
+ * Feeds ExoPlayer decrypted bytes straight from an encrypted .shammvid file.
+ * Plaintext stays in memory only. CTR seek uses the byte offset, so a jump
+ * does not scan from the start of the file.
  */
 class ShammDataSource(
     private val contentKey: ByteArray,
@@ -26,6 +21,7 @@ class ShammDataSource(
     private var uri: Uri? = null
     private var bytesRemaining: Long = 0
     private var streamPosition: Long = 0
+    private var scratch = ByteArray(0)
 
     override fun open(dataSpec: DataSpec): Long {
         uri = dataSpec.uri
@@ -33,35 +29,35 @@ class ShammDataSource(
         file = f
         f.seek(dataSpec.position)
         streamPosition = dataSpec.position
-
         bytesRemaining = if (dataSpec.length != C.LENGTH_UNSET.toLong())
             dataSpec.length else f.length() - dataSpec.position
-
+        transferInitializing(dataSpec)
+        transferStarted(dataSpec)
         return bytesRemaining
     }
 
     override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
         if (bytesRemaining == 0L) return C.RESULT_END_OF_INPUT
-        val toRead = minOf(length.toLong(), bytesRemaining).toInt()
+        val toRead = CtrSeek.clampRead(length, bytesRemaining)
+        if (toRead == 0) return C.RESULT_END_OF_INPUT
+        if (scratch.size != toRead) scratch = ByteArray(toRead)
 
-        val temp = ByteArray(toRead)
-        val read = file!!.read(temp, 0, toRead)
+        val read = file!!.read(scratch, 0, toRead)
         if (read == -1) return C.RESULT_END_OF_INPUT
+        if (read != scratch.size) scratch = scratch.copyOf(read)
 
-        // Decrypt exactly this chunk, positioned at its true offset within
-        // the overall file - CTR mode lets us do this independent of every
-        // other chunk, which is what makes random-access seeking possible.
         val rc = NativeCrypto.shamm_ctr_crypt(
             contentKey, NativeCrypto.KEY_LEN,
             iv, NativeCrypto.IV_LEN,
             streamPosition,
-            temp, read
+            scratch, read
         )
         if (rc != 0) throw java.io.IOException("Decryption failed (code $rc) - file may be corrupted.")
 
-        System.arraycopy(temp, 0, buffer, offset, read)
+        System.arraycopy(scratch, 0, buffer, offset, read)
         streamPosition += read
         bytesRemaining -= read
+        bytesTransferred(read)
         return read
     }
 
@@ -70,5 +66,8 @@ class ShammDataSource(
     override fun close() {
         file?.close()
         file = null
+        scratch.fill(0)
+        scratch = ByteArray(0)
+        transferEnded()
     }
 }

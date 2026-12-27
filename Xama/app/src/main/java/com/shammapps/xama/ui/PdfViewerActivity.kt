@@ -69,6 +69,11 @@ class PdfViewerActivity : AppCompatActivity() {
             finish()
             return
         }
+        if (SecurityGuard.hasCaptureDisplay(this)) {
+            Toast.makeText(this, "Protected documents can't open while the screen is being cast or mirrored.", Toast.LENGTH_LONG).show()
+            finish()
+            return
+        }
         val id = intent.getStringExtra(EXTRA_ID).orEmpty()
         val iv = intent.getStringExtra(EXTRA_IV).orEmpty()
         findViewById<TextView>(R.id.pdfTitle).text = intent.getStringExtra(EXTRA_TITLE) ?: "Document"

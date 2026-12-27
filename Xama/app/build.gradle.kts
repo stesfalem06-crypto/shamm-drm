@@ -11,13 +11,15 @@ android {
         applicationId = "com.shammapps.xama"
         minSdk = 24
         targetSdk = 34
-        versionCode = 19
-        versionName = "0.5.12"
+        versionCode = 20
+        versionName = "0.5.13"
     }
 
     buildTypes {
         release {
+            isDebuggable = false
             isMinifyEnabled = true
+            isShrinkResources = true
             // Obfuscation + shrinking (part of the "maximum effort" anti-tamper
             // request) - see proguard-rules.pro for the DRM-specific rules.
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")

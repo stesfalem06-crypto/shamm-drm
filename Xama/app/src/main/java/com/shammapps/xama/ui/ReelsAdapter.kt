@@ -30,6 +30,7 @@ import com.shammapps.xama.data.Favorites
 import com.shammapps.xama.data.FeedbackStore
 import com.shammapps.xama.data.LocalVideo
 import com.shammapps.xama.player.ShammDataSource
+import com.shammapps.xama.security.SecurityGuard
 import java.io.File
 import kotlin.math.abs
 
@@ -389,6 +390,11 @@ class ReelsAdapter(
         })
         try {
             if (video.isEncrypted) {
+                val activity = ctx as? Activity
+                if (activity != null && (SecurityGuard.isEnvironmentCompromised(activity) || SecurityGuard.hasCaptureDisplay(activity))) {
+                    holder.titleText.text = "${video.title}  ·  protected playback blocked"
+                    return
+                }
                 val resolved = keyResolver.resolve(video.id, video.ivBase64 ?: "")
                 if (resolved == null) {
                     holder.titleText.text = "${video.title}  ·  not licensed"

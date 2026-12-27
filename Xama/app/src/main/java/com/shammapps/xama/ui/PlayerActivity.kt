@@ -313,6 +313,11 @@ class PlayerActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (intent.getBooleanExtra(MainActivity.EXTRA_IS_ENCRYPTED, false) ||
+            intent.getBooleanExtra(PrivateFolderActivity.EXTRA_PRIVATE, false)
+        ) {
+            SecurityGuard.enableScreenshotProtection(this)
+        }
         WindowCompat.setDecorFitsSystemWindows(window, false)
         setContentView(R.layout.activity_player)
         hideSystemBars()
@@ -343,6 +348,11 @@ class PlayerActivity : AppCompatActivity() {
             finish()
             return
         }
+        if (playlist.any { it.isEncrypted } && SecurityGuard.hasCaptureDisplay(this)) {
+            Toast.makeText(this, "Protected videos can't play while the screen is being cast or mirrored.", Toast.LENGTH_LONG).show()
+            finish()
+            return
+        }
 
         ContextCompat.registerReceiver(
             this, pipReceiver, IntentFilter(ACTION_PIP_CONTROL), ContextCompat.RECEIVER_NOT_EXPORTED
@@ -368,6 +378,7 @@ class PlayerActivity : AppCompatActivity() {
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         if (hasFocus) hideSystemBars()
+        if (playlist.any { it.isEncrypted }) SecurityGuard.enableScreenshotProtection(this)
     }
 
     override fun onStop() {
@@ -390,6 +401,13 @@ class PlayerActivity : AppCompatActivity() {
 
     override fun onStart() {
         super.onStart()
+        if (playlist.any { it.isEncrypted }) {
+            SecurityGuard.enableScreenshotProtection(this)
+            if (SecurityGuard.hasCaptureDisplay(this)) {
+                player?.pause()
+                Toast.makeText(this, "Protected videos can't play while the screen is being cast or mirrored.", Toast.LENGTH_LONG).show()
+            }
+        }
         if (releasedInStop && !handedOff && playlist.isNotEmpty()) {
             releasedInStop = false
             loadItem(index, initial = false, startPositionMs = lastKnownPosition)
@@ -627,7 +645,12 @@ class PlayerActivity : AppCompatActivity() {
 
     private fun buildPlayer(): ExoPlayer {
         val renderers = androidx.media3.exoplayer.DefaultRenderersFactory(this).setEnableDecoderFallback(true)
+        val loadControl = androidx.media3.exoplayer.DefaultLoadControl.Builder()
+            .setBufferDurationsMs(15_000, 50_000, 1_000, 2_000)
+            .setTargetBufferBytes(4 * 1024 * 1024)
+            .build()
         val exo = ExoPlayer.Builder(this, renderers)
+            .setLoadControl(loadControl)
             .setAudioAttributes(
                 AudioAttributes.Builder()
                     .setUsage(C.USAGE_MEDIA)
@@ -670,6 +693,13 @@ class PlayerActivity : AppCompatActivity() {
         releasePlayer()
         index = newIndex.coerceIn(0, playlist.size - 1)
         val item = playlist[index]
+        if (item.isEncrypted) {
+            SecurityGuard.enableScreenshotProtection(this)
+            if (SecurityGuard.hasCaptureDisplay(this)) {
+                showErrorMessage("Protected video", "Protected videos can't play while the screen is being cast or mirrored.")
+                return
+            }
+        }
         errorView.visibility = View.GONE
         resumeChip.visibility = View.GONE
         bindTitle(item)
