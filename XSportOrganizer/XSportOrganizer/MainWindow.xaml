@@ -1,0 +1,178 @@
+<Window x:Class="XSportOrganizer.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="X Sport Organizer" Height="760" Width="1240"
+        MinHeight="560" MinWidth="980"
+        UseLayoutRounding="True" TextOptions.TextFormattingMode="Display"
+        Background="{StaticResource BgDark}"
+        FontFamily="Segoe UI"
+        WindowStartupLocation="CenterScreen"
+        Icon="pack://application:,,,/Assets/xsportorganizer.ico"
+        AllowDrop="True"
+        PreviewDragOver="Window_PreviewDragOver"
+        Drop="Window_Drop"
+        PreviewKeyDown="Window_PreviewKeyDown"
+        Closing="Window_Closing">
+    <Grid Margin="16">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <Grid Grid.Row="0" Margin="0,0,0,12">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                <Image Source="pack://application:,,,/Assets/xsportorganizer.png" Width="32" Height="32" Margin="0,0,10,0"/>
+                <TextBlock Text="X Sport Organizer" FontSize="24" FontWeight="Bold" Foreground="{StaticResource TextPrimary}"/>
+                <TextBlock Text="  ·  tag videos for X Player Sport" FontSize="15" Foreground="{StaticResource TextMuted}"
+                           VerticalAlignment="Center" Margin="6,4,0,0"/>
+            </StackPanel>
+            <StackPanel Grid.Column="1" Orientation="Horizontal">
+                <Button Content="Check Sport Folder" Style="{StaticResource PrimaryButton}"
+                        Background="{StaticResource AccentSoft}" Foreground="{StaticResource TextPrimary}"
+                        Margin="0,0,8,0" Click="CheckSport_Click"/>
+                <Button Content="About" Style="{StaticResource PrimaryButton}"
+                        Background="{StaticResource AccentSoft}" Foreground="{StaticResource TextPrimary}"
+                        Click="About_Click"/>
+            </StackPanel>
+        </Grid>
+
+        <Border Grid.Row="1" Background="{StaticResource BgPanel}" CornerRadius="12" Padding="12" Margin="0,0,0,10">
+            <StackPanel>
+                <WrapPanel>
+                    <Button Content="Add Files" Style="{StaticResource PrimaryButton}" Margin="0,0,8,8" Click="AddFiles_Click"/>
+                    <Button Content="Add Folder" Style="{StaticResource PrimaryButton}" Margin="0,0,8,8"
+                            Background="{StaticResource AccentSoft}" Foreground="{StaticResource TextPrimary}" Click="AddFolder_Click"/>
+                    <Button Content="Remove" Style="{StaticResource ChipButton}" Click="Remove_Click"/>
+                    <Button Content="Clear" Style="{StaticResource ChipButton}" Click="Clear_Click"/>
+                    <Button Content="Auto-Guess" Style="{StaticResource PrimaryButton}" Margin="0,0,8,8" Click="AutoGuess_Click"
+                            ToolTip="Guess category and league from file names. You can still edit before organizing."/>
+                    <TextBlock Text="Drop videos or folders anywhere on this window" Foreground="{StaticResource TextMuted}"
+                               VerticalAlignment="Center" Margin="8,0,0,8"/>
+                </WrapPanel>
+                <WrapPanel>
+                    <TextBlock Text="Category" Foreground="{StaticResource TextMuted}" VerticalAlignment="Center" Margin="0,0,8,6"/>
+                    <Button Content="1  Highlights" Style="{StaticResource ChipButton}" Tag="Highlights" Click="Category_Click"/>
+                    <Button Content="2  Reels" Style="{StaticResource ChipButton}" Tag="Reels" Click="Category_Click"/>
+                    <Button Content="3  News" Style="{StaticResource ChipButton}" Tag="News" Click="Category_Click"/>
+                    <TextBlock Text="League" Foreground="{StaticResource TextMuted}" VerticalAlignment="Center" Margin="10,0,8,6"/>
+                    <Button Content="PL" Style="{StaticResource ChipButton}" Tag="PremierLeague" Click="League_Click" ToolTip="Alt+1 Premier League"/>
+                    <Button Content="UCL" Style="{StaticResource ChipButton}" Tag="ChampionsLeague" Click="League_Click" ToolTip="Alt+2 Champions League"/>
+                    <Button Content="La Liga" Style="{StaticResource ChipButton}" Tag="LaLiga" Click="League_Click" ToolTip="Alt+3 La Liga"/>
+                    <Button Content="Serie A" Style="{StaticResource ChipButton}" Tag="SerieA" Click="League_Click" ToolTip="Alt+4 Serie A"/>
+                    <Button Content="Bundesliga" Style="{StaticResource ChipButton}" Tag="Bundesliga" Click="League_Click" ToolTip="Alt+5 Bundesliga"/>
+                    <Button Content="Ligue 1" Style="{StaticResource ChipButton}" Tag="Ligue1" Click="League_Click" ToolTip="Alt+6 Ligue 1"/>
+                    <Button Content="CAF" Style="{StaticResource ChipButton}" Tag="CAF" Click="League_Click" ToolTip="Alt+7 CAF"/>
+                    <Button Content="INTL" Style="{StaticResource ChipButton}" Tag="International" Click="League_Click" ToolTip="Alt+8 International"/>
+                    <Button Content="General" Style="{StaticResource ChipButton}" Tag="General" Click="League_Click" ToolTip="Alt+0 General (no league tag)"/>
+                </WrapPanel>
+            </StackPanel>
+        </Border>
+
+        <Grid Grid.Row="2">
+            <Border Background="{StaticResource BgPanel}" CornerRadius="12" Padding="4">
+                <ListView x:Name="FileList" Background="Transparent" BorderThickness="0"
+                          Foreground="{StaticResource TextPrimary}"
+                          SelectionMode="Extended"
+                          VirtualizingPanel.IsVirtualizing="True"
+                          VirtualizingPanel.VirtualizationMode="Recycling"
+                          ScrollViewer.CanContentScroll="True">
+                    <ListView.View>
+                        <GridView>
+                            <GridViewColumn Header="File Name" Width="260" DisplayMemberBinding="{Binding FileName}"/>
+                            <GridViewColumn Header="Size" Width="80" DisplayMemberBinding="{Binding SizeLabel}"/>
+                            <GridViewColumn Header="Category" Width="110" DisplayMemberBinding="{Binding CategoryLabel}"/>
+                            <GridViewColumn Header="League" Width="140" DisplayMemberBinding="{Binding LeagueLabel}"/>
+                            <GridViewColumn Header="Clean Title" Width="240" DisplayMemberBinding="{Binding CleanTitle}"/>
+                            <GridViewColumn Header="Preview Output Path" Width="360" DisplayMemberBinding="{Binding Preview}"/>
+                        </GridView>
+                    </ListView.View>
+                </ListView>
+            </Border>
+            <Border x:Name="EmptyHint" Background="{StaticResource BgPanel}" CornerRadius="12" IsHitTestVisible="False">
+                <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Margin="40">
+                    <TextBlock Text="Drop football videos here" FontSize="18" FontWeight="SemiBold"
+                               Foreground="{StaticResource TextPrimary}" HorizontalAlignment="Center"/>
+                    <TextBlock Text="Add .mp4 / .mkv / .mov / .webm / .avi / .m4v files, guess tags, then Copy or Move into Sport\Highlights, Sport\Reels, or Sport\News.&#10;Hotkeys: 1 Highlights · 2 Reels · 3 News · Alt+1–8 leagues · Alt+0 General"
+                               Foreground="{StaticResource TextMuted}" TextAlignment="Center" Margin="0,10,0,0"
+                               TextWrapping="Wrap" MaxWidth="560" LineHeight="22"/>
+                </StackPanel>
+            </Border>
+
+            <Border x:Name="CheckPanel" Background="{StaticResource BgPanel}" CornerRadius="12" Padding="10" Visibility="Collapsed">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+                    <DockPanel Margin="0,0,0,8">
+                        <Button DockPanel.Dock="Right" Content="Back to Organize" Style="{StaticResource ChipButton}" Click="BackToOrganize_Click"/>
+                        <Button DockPanel.Dock="Right" Content="Clean / Retag Folder" Style="{StaticResource PrimaryButton}" Margin="0,0,8,0" Click="CleanSport_Click"/>
+                        <Button DockPanel.Dock="Right" Content="Rescan" Style="{StaticResource ChipButton}" Click="RescanSport_Click"/>
+                        <TextBlock x:Name="CheckTitle" Text="Sport folder" FontSize="16" FontWeight="SemiBold"
+                                   Foreground="{StaticResource TextPrimary}" VerticalAlignment="Center"/>
+                    </DockPanel>
+                    <ListView x:Name="CheckList" Grid.Row="1" Background="Transparent" BorderThickness="0"
+                              Foreground="{StaticResource TextPrimary}">
+                        <ListView.View>
+                            <GridView>
+                                <GridViewColumn Header="File Name" Width="280" DisplayMemberBinding="{Binding FileName}"/>
+                                <GridViewColumn Header="Size" Width="80" DisplayMemberBinding="{Binding SizeLabel}"/>
+                                <GridViewColumn Header="Category" Width="110" DisplayMemberBinding="{Binding CategoryLabel}"/>
+                                <GridViewColumn Header="League" Width="140" DisplayMemberBinding="{Binding LeagueLabel}"/>
+                                <GridViewColumn Header="Issue" Width="420" DisplayMemberBinding="{Binding Issue}"/>
+                            </GridView>
+                        </ListView.View>
+                    </ListView>
+                    <TextBlock x:Name="CheckStatus" Grid.Row="2" Margin="0,8,0,0" Foreground="{StaticResource TextMuted}"/>
+                </Grid>
+            </Border>
+        </Grid>
+
+        <Grid Grid.Row="3" Margin="0,12,0,0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+            <TextBlock Text="Output root" Foreground="{StaticResource TextMuted}" VerticalAlignment="Center" Margin="0,0,8,0"/>
+            <TextBox x:Name="OutputBox" Grid.Column="1" Height="36" VerticalContentAlignment="Center"/>
+            <Button Grid.Column="2" Content="Browse…" Style="{StaticResource ChipButton}" Margin="8,0,8,0" Click="BrowseOutput_Click"/>
+            <RadioButton x:Name="CopyRadio" Grid.Column="3" Content="Copy" IsChecked="True" GroupName="Mode"/>
+            <RadioButton x:Name="MoveRadio" Grid.Column="4" Content="Move" GroupName="Mode"/>
+        </Grid>
+
+        <Grid Grid.Row="4" Margin="0,10,0,0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+            <StackPanel>
+                <ProgressBar x:Name="ProgressBar" Height="8" Minimum="0" Maximum="100"
+                             Background="#2A2A3A" Foreground="{StaticResource Accent}" BorderThickness="0"/>
+                <TextBlock x:Name="ProgressLabel" Text="Ready." Foreground="{StaticResource TextMuted}" FontSize="12" Margin="0,6,0,0"/>
+            </StackPanel>
+            <Button x:Name="UndoButton" Grid.Column="1" Content="Undo Last Batch" Style="{StaticResource ChipButton}"
+                    Margin="12,0,8,0" Click="Undo_Click" IsEnabled="False"/>
+            <Button Grid.Column="2" Content="Open Output Folder" Style="{StaticResource ChipButton}"
+                    Margin="0,0,8,0" Click="OpenOutput_Click"/>
+            <Button x:Name="OrganizeButton" Grid.Column="3" Content="Organize" Style="{StaticResource PrimaryButton}"
+                    Padding="22,10" Click="Organize_Click"/>
+        </Grid>
+
+        <TextBlock x:Name="StatusText" Grid.Row="5" Margin="0,8,0,0"
+                   Foreground="{StaticResource TextMuted}" Text="100% offline. Copy keeps originals safe." TextWrapping="Wrap"/>
+    </Grid>
+</Window>

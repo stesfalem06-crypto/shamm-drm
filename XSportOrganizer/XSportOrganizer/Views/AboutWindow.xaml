@@ -1,0 +1,19 @@
+<Window x:Class="XSportOrganizer.Views.AboutWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="About X Sport Organizer" Height="320" Width="460"
+        WindowStartupLocation="CenterOwner" ResizeMode="NoResize"
+        Background="{StaticResource BgDark}" FontFamily="Segoe UI"
+        Icon="pack://application:,,,/Assets/xsportorganizer.ico">
+    <StackPanel Margin="28">
+        <Image Source="pack://application:,,,/Assets/xsportorganizer.png" Width="72" Height="72" HorizontalAlignment="Left"/>
+        <TextBlock Text="X Sport Organizer" FontSize="22" FontWeight="Bold" Foreground="{StaticResource TextPrimary}" Margin="0,14,0,0"/>
+        <TextBlock Text="Version 1.0.0" Foreground="{StaticResource TextMuted}" Margin="0,4,0,0"/>
+        <TextBlock Text="Offline batch tagger for Sport Highlights, Reels, and News. Output folders match X Player 0.5.20."
+                   Foreground="{StaticResource TextMuted}" TextWrapping="Wrap" Margin="0,12,0,0" LineHeight="20"/>
+        <TextBlock Text="Developed by 9 Multimedia and IT Solutions (Shamm Tesfalem), 07162947"
+                   Foreground="{StaticResource TextPrimary}" TextWrapping="Wrap" Margin="0,18,0,0" FontWeight="SemiBold"/>
+        <Button Content="Close" Style="{StaticResource PrimaryButton}" HorizontalAlignment="Right" Margin="0,22,0,0"
+                Click="Close_Click" Width="90"/>
+    </StackPanel>
+</Window>
