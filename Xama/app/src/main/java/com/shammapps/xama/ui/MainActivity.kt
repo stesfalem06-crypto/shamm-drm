@@ -602,7 +602,13 @@ class MainActivity : AppCompatActivity() {
     private fun toggleSportPage() {
         val on = !com.shammapps.xama.sport.SportStore.enabled(this)
         com.shammapps.xama.sport.SportStore.setEnabled(this, on)
-        if (!on && tab == Tab.SPORT) tab = Tab.PROFILE
+        if (on) {
+            tab = Tab.SPORT
+            sportSection = "Fixtures"
+            sportLeague = "All"
+        } else if (tab == Tab.SPORT) {
+            tab = Tab.PROFILE
+        }
         bindSportToggle()
         updateNav()
         render()
@@ -836,7 +842,7 @@ class MainActivity : AppCompatActivity() {
         loadingView.visibility = View.GONE
         sub.visibility = View.GONE
 
-        if (com.shammapps.xama.data.LibraryLoadGate.showSpinner(loading, allItems.size, tab == Tab.PROFILE)) {
+        if (com.shammapps.xama.data.LibraryLoadGate.showSpinner(loading, allItems.size, tab == Tab.PROFILE || tab == Tab.SPORT)) {
             header.text = getString(R.string.app_name)
             loadingView.visibility = View.VISIBLE
             return
