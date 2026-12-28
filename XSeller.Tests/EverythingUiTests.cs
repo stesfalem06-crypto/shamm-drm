@@ -122,5 +122,9 @@ public class EverythingUiTests : IDisposable
         Assert.Contains(plan.Sport, f => f.RelativePath == "sport-pack.json");
         Assert.Contains(plan.Sport, f => f.RelativePath.Replace('/', '\\') == @"highlights\goal.mp4");
         Assert.DoesNotContain("missing", plan.Summary);
+        Assert.Equal(@"highlights\goal.mp4", PackCollect.SportRemoteRelative(@"highlights\goal.mp4", downloadFolder: false));
+        Assert.Equal(@"Highlights\goal.mp4", PackCollect.SportRemoteRelative(@"highlights\goal.mp4", downloadFolder: true));
+        Assert.Equal(@"Reels\clip.mp4", PackCollect.SportRemoteRelative(@"reels\clip.mp4", downloadFolder: true));
+        Assert.Equal("sport-pack.json", PackCollect.SportRemoteRelative("sport-pack.json", downloadFolder: true));
     }
 }

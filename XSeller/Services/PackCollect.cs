@@ -37,4 +37,22 @@ public static class PackCollect
         }
         return list;
     }
+
+    /// <summary>
+    /// Map a shop Sport relative path onto the phone folder X Player scans.
+    /// Media dir uses highlights/ and reels/; Download uses Highlights/ and Reels/.
+    /// </summary>
+    public static string SportRemoteRelative(string relativePath, bool downloadFolder)
+    {
+        var rel = (relativePath ?? "").Replace('/', '\\');
+        if (rel.StartsWith(@"highlights\", StringComparison.OrdinalIgnoreCase))
+            return (downloadFolder ? @"Highlights\" : @"highlights\") + rel[@"highlights\".Length..];
+        if (rel.StartsWith(@"Highlights\", StringComparison.OrdinalIgnoreCase))
+            return (downloadFolder ? @"Highlights\" : @"highlights\") + rel[@"Highlights\".Length..];
+        if (rel.StartsWith(@"reels\", StringComparison.OrdinalIgnoreCase))
+            return (downloadFolder ? @"Reels\" : @"reels\") + rel[@"reels\".Length..];
+        if (rel.StartsWith(@"Reels\", StringComparison.OrdinalIgnoreCase))
+            return (downloadFolder ? @"Reels\" : @"reels\") + rel[@"Reels\".Length..];
+        return rel;
+    }
 }

@@ -16,6 +16,7 @@ public static class PackSync
     [
         @"Android\media\com.shammapps.xama\trailers",
         @"Download\Xama\Trailers",
+        @"Movies\Xama\Trailers",
     ];
 
     public static readonly string[] SportPhoneDirs =
@@ -28,6 +29,7 @@ public static class PackSync
     [
         "/sdcard/Android/media/com.shammapps.xama/trailers",
         "/sdcard/Download/Xama/Trailers",
+        "/sdcard/Movies/Xama/Trailers",
     ];
 
     public static readonly string[] SportAdbDirs =
@@ -95,15 +97,15 @@ public static class PackSync
     {
         var counts = mtp.WithDevice(mtpId, (dev, root) =>
         {
-            var trailers = UploadPack(dev, root, plan.Trailers, TrailerPhoneDirs);
-            var sport = UploadPack(dev, root, plan.Sport, SportPhoneDirs);
+            var trailers = UploadPack(dev, root, plan.Trailers, TrailerPhoneDirs, sport: false);
+            var sport = UploadPack(dev, root, plan.Sport, SportPhoneDirs, sport: true);
             return (Copied: trailers.Copied + sport.Copied, Failed: trailers.Failed + sport.Failed);
         });
         failed += counts.Failed;
         return counts.Copied;
     }
 
-    private static (int Copied, int Failed) UploadPack(MediaDevices.MediaDevice dev, string root, List<PackCollect.PackFile> files, string[] destDirs)
+    private static (int Copied, int Failed) UploadPack(MediaDevices.MediaDevice dev, string root, List<PackCollect.PackFile> files, string[] destDirs, bool sport)
     {
         var n = 0;
         var failed = 0;
@@ -114,7 +116,9 @@ public static class PackSync
             {
                 try
                 {
-                    var relDir = Path.GetDirectoryName(file.RelativePath) ?? "";
+                    var download = dest.StartsWith(@"Download\", StringComparison.OrdinalIgnoreCase);
+                    var remoteRel = sport ? PackCollect.SportRemoteRelative(file.RelativePath, download) : file.RelativePath;
+                    var relDir = Path.GetDirectoryName(remoteRel) ?? "";
                     var remoteDir = string.IsNullOrEmpty(relDir)
                         ? root.TrimEnd('\\') + "\\" + dest
                         : root.TrimEnd('\\') + "\\" + dest + "\\" + relDir;
@@ -135,22 +139,24 @@ public static class PackSync
     private static int PushAdb(AdbService adb, string serial, PackCollect.PackPlan plan, ref int failed)
     {
         var n = 0;
-        n += PushAdbPack(adb, serial, plan.Trailers, TrailerAdbDirs, ref failed);
-        n += PushAdbPack(adb, serial, plan.Sport, SportAdbDirs, ref failed);
+        n += PushAdbPack(adb, serial, plan.Trailers, TrailerAdbDirs, sport: false, ref failed);
+        n += PushAdbPack(adb, serial, plan.Sport, SportAdbDirs, sport: true, ref failed);
         return n;
     }
 
-    private static int PushAdbPack(AdbService adb, string serial, List<PackCollect.PackFile> files, string[] destDirs, ref int failed)
+    private static int PushAdbPack(AdbService adb, string serial, List<PackCollect.PackFile> files, string[] destDirs, bool sport, ref int failed)
     {
         var n = 0;
         foreach (var file in files)
         {
             var wrote = false;
-            var relUnix = file.RelativePath.Replace('\\', '/');
             foreach (var dest in destDirs)
             {
                 try
                 {
+                    var download = dest.Contains("/Download/", StringComparison.OrdinalIgnoreCase);
+                    var remoteRel = sport ? PackCollect.SportRemoteRelative(file.RelativePath, download) : file.RelativePath;
+                    var relUnix = remoteRel.Replace('\\', '/');
                     var remoteDir = dest.TrimEnd('/');
                     var slash = relUnix.LastIndexOf('/');
                     if (slash >= 0) remoteDir += "/" + relUnix[..slash];

@@ -56,8 +56,16 @@ public static class FirstRunBootstrap
         if (!File.Exists(readmeSport))
             File.WriteAllText(readmeSport,
                 "Put sport-pack.json plus highlight / reel videos in this folder.\n" +
+                "Highlights go in highlights\\ and reels in reels\\.\n" +
                 "In X Seller, click Tools › Sync Trailers & Sport Pack to copy them to the phone.\n" +
                 "They are never copied automatically on USB plug-in.\n");
+
+        Directory.CreateDirectory(Path.Combine(SportDir, "highlights"));
+        Directory.CreateDirectory(Path.Combine(SportDir, "reels"));
+        var sportJson = Path.Combine(SportDir, "sport-pack.json");
+        if (!File.Exists(sportJson))
+            File.WriteAllText(sportJson,
+                "{\n  \"format\": \"xama-sport\",\n  \"version\": 1,\n  \"league\": \"Premier League\",\n  \"fixtures\": [],\n  \"highlights\": [],\n  \"reels\": [],\n  \"news\": [],\n  \"stats\": [],\n  \"table\": [],\n  \"predictions\": []\n}\n");
 
         // The adb server is started by AdbService's watcher thread (without redirected
         // pipes, which would hang on the forked daemon). Nothing to do here, so launch
