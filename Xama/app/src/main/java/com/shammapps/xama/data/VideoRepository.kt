@@ -168,7 +168,7 @@ class VideoRepository(private val context: Context) {
                 title = title,
                 filePath = f.absolutePath,
                 isEncrypted = false,
-                isVertical = if (isAudio) false else probeVertical(f.absolutePath),
+                isVertical = false,
                 folderName = "X Player",
                 isAudio = isAudio,
                 artist = artist,
@@ -242,8 +242,8 @@ class VideoRepository(private val context: Context) {
                 title = f.file.nameWithoutExtension,
                 filePath = path,
                 isEncrypted = false,
-                isVertical = if (f.file.extension.lowercase() in AUDIO_EXTS) false else probeVertical(path),
-                durationMs = probeDuration(path),
+                isVertical = false,
+                durationMs = 0L,
                 folderName = folder,
                 isAudio = f.file.extension.lowercase() in AUDIO_EXTS,
                 sizeBytes = f.size,
@@ -597,7 +597,7 @@ class VideoRepository(private val context: Context) {
                             contentUri = playUri.toString(),
                             isEncrypted = false,
                             durationMs = if (durCol >= 0) c.getLong(durCol) else 0L,
-                            isVertical = !isAudio && path.isNotBlank() && probeVertical(path),
+                            isVertical = false,
                             folderName = LibraryPaths.folderLabel(path, relative, null, volName, primary),
                             isAudio = isAudio,
                             sizeBytes = if (sizeCol >= 0) c.getLong(sizeCol) else 0L,
@@ -632,6 +632,17 @@ class VideoRepository(private val context: Context) {
         else null
 
     private fun pendingSelection(): String? = pendingClause()
+
+    /** Fill duration and orientation after the library is already on screen. One bad file is skipped. */
+    fun enrichMissingMetadata(list: List<LocalVideo>): List<LocalVideo> = list.map { video ->
+        if (video.isEncrypted || video.isAudio || video.isPdf || video.filePath.isBlank()) return@map video
+        if (video.durationMs > 0L && (video.width > 0 || video.isVertical)) return@map video
+        val info = try { probe(video.filePath) } catch (_: Throwable) { null } ?: return@map video
+        video.copy(
+            durationMs = if (video.durationMs > 0L) video.durationMs else info.first,
+            isVertical = video.isVertical || info.second,
+        )
+    }
 
     private fun probeDuration(path: String): Long = probe(path)?.first ?: 0L
 

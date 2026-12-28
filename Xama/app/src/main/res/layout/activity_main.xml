@@ -112,6 +112,7 @@
                 <TextView android:id="@+id/modeFolders" style="@style/CategoryChip" android:text="Folders"/>
                 <TextView android:id="@+id/modeLiked" style="@style/CategoryChip" android:text="Liked"/>
                 <TextView android:id="@+id/modeFav" style="@style/CategoryChip" android:text="Favorites"/>
+                <TextView android:id="@+id/modeTrailers" style="@style/CategoryChip" android:text="Trailers"/>
             </LinearLayout>
         </HorizontalScrollView>
         <TextView
@@ -140,6 +141,19 @@
             android:paddingTop="4dp"
             android:paddingBottom="12dp"
             android:scrollbars="vertical"/>
+
+        <ScrollView
+            android:id="@+id/sportPanel"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:visibility="gone">
+            <LinearLayout
+                android:id="@+id/sportBody"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:padding="12dp"/>
+        </ScrollView>
 
         <include
             android:id="@+id/profilePanel"
@@ -235,6 +249,10 @@
         <LinearLayout android:id="@+id/navProtected" style="@style/NavItem">
             <ImageView android:id="@+id/navProtectedIcon" style="@style/NavIcon" android:src="@drawable/ic_shield" android:importantForAccessibility="no"/>
             <TextView android:id="@+id/navProtectedLabel" style="@style/NavLabel" android:text="Protected"/>
+        </LinearLayout>
+        <LinearLayout android:id="@+id/navSport" style="@style/NavItem" android:visibility="gone">
+            <ImageView android:id="@+id/navSportIcon" style="@style/NavIcon" android:src="@drawable/ic_sport" android:importantForAccessibility="no"/>
+            <TextView android:id="@+id/navSportLabel" style="@style/NavLabel" android:text="Sport"/>
         </LinearLayout>
         <LinearLayout android:id="@+id/navProfile" style="@style/NavItem">
             <ImageView android:id="@+id/navProfileIcon" style="@style/NavIcon" android:src="@drawable/ic_person" android:importantForAccessibility="no"/>

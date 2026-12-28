@@ -145,10 +145,9 @@ class ReelsAdapter(
             fav.setImageResource(if (Favorites.isFav(ctx, v.id)) R.drawable.ic_bookmark else R.drawable.ic_bookmark_outline)
             fav.setColorFilter(if (Favorites.isFav(ctx, v.id)) 0xFFFFC107.toInt() else 0xFFFFFFFF.toInt())
             val rating = FeedbackStore.item(ctx, v.id)?.rating ?: 0
-            rate.setImageResource(R.drawable.ic_comment)
+            rate.setImageResource(if (rating > 0) R.drawable.ic_star else R.drawable.ic_star_outline)
             rate.setColorFilter(if (rating > 0) 0xFFFFC107.toInt() else 0xFFFFFFFF.toInt())
-            val comments = FeedbackStore.item(ctx, v.id)?.comments?.size ?: 0
-            rateLabel.text = if (comments > 0) comments.toString() else "Comment"
+            rateLabel.text = if (rating > 0) "$rating★" else "Rate"
         }
 
         fun syncTopVolume() {

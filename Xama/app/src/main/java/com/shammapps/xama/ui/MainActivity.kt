@@ -72,7 +72,10 @@ class MainActivity : AppCompatActivity() {
         private const val PREFS = "xama_ui"
     }
 
-    private enum class Tab { VIDEOS, REELS, MUSIC, PROTECTED, PROFILE }
+    private enum class Tab { VIDEOS, REELS, MUSIC, PROTECTED, SPORT, PROFILE }
+    private var sportSection = "Fixtures"
+    private var sportLeague = "All"
+    private var trailerItems: List<LocalVideo> = emptyList()
     private enum class Sort(val label: String) { NAME("Name"), DATE("Date"), SIZE("Size"), LENGTH("Length") }
 
     private lateinit var repository: VideoRepository
@@ -240,6 +243,7 @@ class MainActivity : AppCompatActivity() {
         findViewById<View>(R.id.modeFolders).setOnClickListener { setByFolder(true) }
         findViewById<View>(R.id.modeLiked).setOnClickListener { setSpecial(com.shammapps.xama.data.Favorites.LIKED) }
         findViewById<View>(R.id.modeFav).setOnClickListener { setSpecial(com.shammapps.xama.data.Favorites.FAV) }
+        findViewById<View>(R.id.modeTrailers).setOnClickListener { setSpecial("trailers") }
         findViewById<View>(R.id.modePlay).setOnClickListener {
             val sp = special[Tab.REELS]
             openReels(if (sp != null) specialItems(Tab.REELS, sp) else reelsFeed(videos), null)
@@ -250,6 +254,7 @@ class MainActivity : AppCompatActivity() {
             com.shammapps.xama.player.BackgroundPlay.setContinueOnLeave(this, on)
             bindBgSetting()
         }
+        findViewById<View>(R.id.navSport).setOnClickListener { switchTab(Tab.SPORT) }
         findViewById<View>(R.id.navMusic).setOnClickListener { switchTab(Tab.MUSIC) }
         findViewById<View>(R.id.navProtected).setOnClickListener { switchTab(Tab.PROTECTED) }
         findViewById<View>(R.id.navProfile).setOnClickListener { switchTab(Tab.PROFILE) }
@@ -258,6 +263,8 @@ class MainActivity : AppCompatActivity() {
         findViewById<View>(R.id.rowUsbSetup).setOnClickListener { openUsbSetup() }
         findViewById<View>(R.id.rowShareReceive).setOnClickListener { com.shammapps.xama.share.ShareActivity.hub(this) }
         findViewById<View>(R.id.rowTheme).setOnClickListener { toggleTheme() }
+        findViewById<View>(R.id.rowSportPage).setOnClickListener { toggleSportPage() }
+        bindSportToggle()
         bindThemeLabel()
         findViewById<View>(R.id.rowRescan).setOnClickListener { rescan() }
         findViewById<View>(R.id.rowClearHistory).setOnClickListener {
@@ -415,35 +422,50 @@ class MainActivity : AppCompatActivity() {
         val doWalk = force || lastWalkMs == 0L || System.currentTimeMillis() - lastWalkMs > 45_000
         loadExecutor.execute {
             val app = applicationContext
-            if (uiEmpty) {
-                val snap = com.shammapps.xama.data.LibrarySnapshot.load(app)
-                if (snap.isNotEmpty()) runOnUiThread {
-                    if (!isFinishing && !isDestroyed && allItems.isEmpty()) {
-                        LibraryCache.update(snap)
-                        applyLibrary(snap)
+            try {
+                if (uiEmpty) {
+                    val snap = try { com.shammapps.xama.data.LibrarySnapshot.load(app) } catch (_: Throwable) { emptyList() }
+                    if (snap.isNotEmpty()) runOnUiThread {
+                        if (!isFinishing && !isDestroyed && allItems.isEmpty()) {
+                            LibraryCache.update(snap)
+                            applyLibrary(snap)
+                        }
                     }
                 }
-            }
-            val fast = try { repository.loadFast() } catch (_: Exception) { emptyList() }
-            val shown = repository.mergeLibrary(fast, lastWalkItems)
-            runOnUiThread {
-                if (isFinishing || isDestroyed) return@runOnUiThread
-                publishLibrary(shown, force)
-            }
-            val items = if (doWalk) {
-                val walked = try { repository.loadWalk() } catch (_: Exception) { emptyList() }
-                lastWalkItems = walked
-                lastWalkMs = System.currentTimeMillis()
-                repository.mergeLibrary(fast, walked)
-            } else shown
-            try { com.shammapps.xama.data.LibrarySnapshot.save(app, items) } catch (_: Exception) {}
-            runOnUiThread {
-                loading = false
-                if (isFinishing || isDestroyed) return@runOnUiThread
-                publishLibrary(items, force)
-                if (reloadQueued) {
-                    reloadQueued = false
-                    reloadAsync(force = true)
+                val fast = try { repository.loadFast() } catch (_: Throwable) { emptyList() }
+                val shown = try { repository.mergeLibrary(fast, lastWalkItems) } catch (_: Throwable) { fast }
+                runOnUiThread {
+                    loading = false
+                    if (isFinishing || isDestroyed) return@runOnUiThread
+                    publishLibrary(shown, force)
+                }
+                trailerItems = try { com.shammapps.xama.data.TrailerScan.load(app) } catch (_: Throwable) { emptyList() }
+                val items = if (doWalk) {
+                    val walked = try { repository.loadWalk() } catch (_: Throwable) { emptyList() }
+                    lastWalkItems = walked
+                    lastWalkMs = System.currentTimeMillis()
+                    try { repository.mergeLibrary(fast, walked) } catch (_: Throwable) { fast }
+                } else shown
+                try { com.shammapps.xama.data.LibrarySnapshot.save(app, items) } catch (_: Exception) {}
+                runOnUiThread {
+                    if (isFinishing || isDestroyed) return@runOnUiThread
+                    publishLibrary(items, force)
+                }
+                trailerItems = try { com.shammapps.xama.data.TrailerScan.load(app) } catch (_: Throwable) { emptyList() }
+                val enriched = try { repository.enrichMissingMetadata(items) } catch (_: Throwable) { items }
+                try { com.shammapps.xama.data.LibrarySnapshot.save(app, enriched) } catch (_: Exception) {}
+                runOnUiThread {
+                    if (isFinishing || isDestroyed) return@runOnUiThread
+                    publishLibrary(enriched, force = false)
+                    if (reloadQueued) {
+                        reloadQueued = false
+                        reloadAsync(force = true)
+                    }
+                }
+            } catch (_: Throwable) {
+                runOnUiThread {
+                    loading = false
+                    if (!isFinishing && !isDestroyed) render()
                 }
             }
         }
@@ -566,6 +588,24 @@ class MainActivity : AppCompatActivity() {
         paint(R.id.navMusicIcon, R.id.navMusicLabel, tab == Tab.MUSIC)
         paint(R.id.navProtectedIcon, R.id.navProtectedLabel, tab == Tab.PROTECTED)
         paint(R.id.navProfileIcon, R.id.navProfileLabel, tab == Tab.PROFILE)
+        val sportOn = com.shammapps.xama.sport.SportStore.enabled(this)
+        findViewById<View>(R.id.navSport).visibility = if (sportOn) View.VISIBLE else View.GONE
+        if (sportOn) paint(R.id.navSportIcon, R.id.navSportLabel, tab == Tab.SPORT)
+    }
+
+    private fun bindSportToggle() {
+        val on = com.shammapps.xama.sport.SportStore.enabled(this)
+        findViewById<TextView>(R.id.sportPageValue).text = if (on) "On" else "Off"
+        findViewById<com.google.android.material.materialswitch.MaterialSwitch>(R.id.sportPageSwitch).isChecked = on
+    }
+
+    private fun toggleSportPage() {
+        val on = !com.shammapps.xama.sport.SportStore.enabled(this)
+        com.shammapps.xama.sport.SportStore.setEnabled(this, on)
+        if (!on && tab == Tab.SPORT) tab = Tab.PROFILE
+        bindSportToggle()
+        updateNav()
+        render()
     }
 
     /** Folder lists: List / Grid. Video lists: List / Thumbnails (remembered per screen). */
@@ -796,9 +836,22 @@ class MainActivity : AppCompatActivity() {
         loadingView.visibility = View.GONE
         sub.visibility = View.GONE
 
-        if (loading && allItems.isEmpty() && tab != Tab.PROFILE) {
+        if (com.shammapps.xama.data.LibraryLoadGate.showSpinner(loading, allItems.size, tab == Tab.PROFILE)) {
             header.text = getString(R.string.app_name)
             loadingView.visibility = View.VISIBLE
+            return
+        }
+
+        val sportPanel = findViewById<View>(R.id.sportPanel)
+        sportPanel.visibility = View.GONE
+        if (tab == Tab.SPORT) {
+            header.text = "Sport"
+            sportPanel.visibility = View.VISIBLE
+            SportPanel.bind(this, findViewById(R.id.sportBody), sportSection, sportLeague) { next, league ->
+                sportSection = next
+                sportLeague = league
+                render()
+            }
             return
         }
 
@@ -813,6 +866,17 @@ class MainActivity : AppCompatActivity() {
         }
 
         val sp = special[tab]
+        if (sp == "trailers" && tab == Tab.VIDEOS) {
+            header.text = "Trailers"
+            val trailers = (trailerItems + videos.filter { com.shammapps.xama.data.TrailerScan.isTrailer(it) })
+                .distinctBy { it.filePath.ifBlank { it.id } }
+            if (trailers.isEmpty()) {
+                showEmpty(Empty(R.drawable.ic_movie, "No trailers yet", "Trailers copied to the phone over USB will appear here.", "Refresh") { reloadAsync(force = true) })
+            } else {
+                showVideos(list, sortVideos(trailers), watched, animate)
+            }
+            return
+        }
         if (sp != null && tab in setOf(Tab.VIDEOS, Tab.REELS, Tab.MUSIC)) {
             header.text = if (sp == com.shammapps.xama.data.Favorites.LIKED) "Liked" else "Favorites"
             val items = specialItems(tab, sp)
@@ -843,6 +907,16 @@ class MainActivity : AppCompatActivity() {
         when (tab) {
             Tab.VIDEOS -> {
                 header.text = getString(R.string.app_name)
+                if (special[Tab.VIDEOS] == "trailers") {
+                    val trailers = (trailerItems + videos.filter { com.shammapps.xama.data.TrailerScan.isTrailer(it) })
+                        .distinctBy { it.filePath.ifBlank { it.id } }
+                    if (trailers.isEmpty()) {
+                        showEmpty(Empty(R.drawable.ic_movie, "No trailers yet", "Trailers copied to the phone over USB will appear here.", "Refresh") { reloadAsync(force = true) })
+                    } else {
+                        showVideos(list, sortVideos(trailers), watched, animate)
+                    }
+                    return
+                }
                 if (!videosByFolder && query.isEmpty()) {
                     showVideos(list, sortVideos(videos.filter { !it.isAudio }), watched, animate)
                     return
@@ -931,6 +1005,9 @@ class MainActivity : AppCompatActivity() {
                         if (animate) animateList(list)
                     }
                 }
+            }
+            Tab.SPORT -> {
+                header.text = "Sport"
             }
             Tab.PROFILE -> {
                 header.text = "Me"
@@ -1069,6 +1146,8 @@ class MainActivity : AppCompatActivity() {
         style(R.id.modeFolders, byFolder && sp == null)
         style(R.id.modeLiked, sp == com.shammapps.xama.data.Favorites.LIKED)
         style(R.id.modeFav, sp == com.shammapps.xama.data.Favorites.FAV)
+        findViewById<View>(R.id.modeTrailers).visibility = if (tab == Tab.VIDEOS) View.VISIBLE else View.GONE
+        style(R.id.modeTrailers, sp == "trailers")
         findViewById<View>(R.id.modePlay).visibility = if (tab == Tab.REELS && (!byFolder || sp != null)) View.VISIBLE else View.GONE
     }
 
@@ -1127,7 +1206,59 @@ class MainActivity : AppCompatActivity() {
         if (!v.isEncrypted && !v.isPdf) sheet.add("Send", R.drawable.ic_wifi_share) {
             com.shammapps.xama.share.ShareActivity.send(this, listOf(v))
         }
+        sheet.add("Delete", R.drawable.ic_delete_sweep) { confirmDelete(v) }
         sheet.show()
+    }
+
+    private var pendingDelete: LocalVideo? = null
+    private val videoDeleteLauncher = registerForActivityResult(
+        ActivityResultContracts.StartIntentSenderForResult()
+    ) { result ->
+        val video = pendingDelete
+        pendingDelete = null
+        if (video != null && result.resultCode == RESULT_OK) finishDelete(video)
+        else Toast.makeText(this, "Video was not deleted", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun confirmDelete(video: LocalVideo) {
+        val name = video.displayName.ifBlank { video.title }
+        val warning = if (video.isEncrypted) {
+            "Delete protected video “$name”? The encrypted file and its key on this phone will be removed."
+        } else {
+            "Delete “$name” from this phone?"
+        }
+        androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle("Delete video")
+            .setMessage(warning)
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Delete") { _, _ ->
+                Thread {
+                    val gone = com.shammapps.xama.data.VideoDelete.deleteNow(this, video)
+                    runOnUiThread {
+                        if (gone) finishDelete(video)
+                        else {
+                            val consent = com.shammapps.xama.data.VideoDelete.consent(this, video)
+                            if (consent != null) {
+                                pendingDelete = video
+                                videoDeleteLauncher.launch(androidx.activity.result.IntentSenderRequest.Builder(consent).build())
+                            } else {
+                                Toast.makeText(this, "Could not delete that video", Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                    }
+                }.start()
+            }
+            .show()
+    }
+
+    private fun finishDelete(video: LocalVideo) {
+        LibraryCache.remove(video.id)
+        allItems = allItems.filter { it.id != video.id }
+        videos = videos.filter { it.id != video.id }
+        trailerItems = trailerItems.filter { it.id != video.id }
+        Toast.makeText(this, "Deleted", Toast.LENGTH_SHORT).show()
+        render()
+        reloadAsync(force = true)
     }
 
     private fun setByFolder(value: Boolean) {

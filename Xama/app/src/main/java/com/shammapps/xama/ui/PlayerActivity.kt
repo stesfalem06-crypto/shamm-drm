@@ -230,6 +230,16 @@ class PlayerActivity : AppCompatActivity() {
     private var pinching = false
     private var pinchScale = 1f
 
+    private var pendingDelete: LocalVideo? = null
+    private val playerDeleteLauncher = registerForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { result ->
+        val video = pendingDelete
+        pendingDelete = null
+        if (video != null && result.resultCode == RESULT_OK) {
+            com.shammapps.xama.data.LibraryCache.remove(video.id)
+            finish()
+        }
+    }
+
     private var pendingHide: LocalVideo? = null
     private val deleteLauncher = registerForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { result ->
         val video = pendingHide
@@ -912,7 +922,7 @@ class PlayerActivity : AppCompatActivity() {
         }
         val rating = com.shammapps.xama.data.FeedbackStore.item(this, item.id)?.rating ?: 0
         findViewById<ImageButton>(R.id.btnRate)?.apply {
-            setImageResource(R.drawable.ic_comment)
+            setImageResource(if (rating > 0) R.drawable.ic_star else R.drawable.ic_star_outline)
             setColorFilter(if (rating > 0) 0xFFFFC107.toInt() else 0xFFFFFFFF.toInt())
             setOnClickListener { FeedbackUi.show(this@PlayerActivity, item, { bindMarks(item) }) { hideSystemBars() } }
         }
@@ -1678,7 +1688,7 @@ class PlayerActivity : AppCompatActivity() {
         }
         sheet.add("Screen rotation", R.drawable.ic_rotate, rotation.label) { showRotationSheet() }
         if (supportsPip()) sheet.add("Picture-in-picture", R.drawable.ic_pip) { enterPip(silent = false) }
-        sheet.add("Rate and comment", R.drawable.ic_comment) {
+        sheet.add("Rate", R.drawable.ic_star_outline) {
             current?.let { FeedbackUi.show(this, it, { bindMarks(it) }) { hideSystemBars() } }
         }
         if (!intent.getBooleanExtra(PrivateFolderActivity.EXTRA_PRIVATE, false)) {
@@ -1710,6 +1720,35 @@ class PlayerActivity : AppCompatActivity() {
                     }
                 }.start()
             }
+        }
+        sheet.add("Delete", R.drawable.ic_delete_sweep) {
+            val item = current ?: return@add
+            val name = item.displayName.ifBlank { item.title }
+            val warning = if (item.isEncrypted) {
+                "Delete protected video “$name”? The encrypted file and its key on this phone will be removed."
+            } else "Delete “$name” from this phone?"
+            androidx.appcompat.app.AlertDialog.Builder(this)
+                .setTitle("Delete video")
+                .setMessage(warning)
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Delete") { _, _ ->
+                    Thread {
+                        val gone = com.shammapps.xama.data.VideoDelete.deleteNow(this, item)
+                        runOnUiThread {
+                            if (gone) {
+                                com.shammapps.xama.data.LibraryCache.remove(item.id)
+                                finish()
+                            } else {
+                                val consent = com.shammapps.xama.data.VideoDelete.consent(this, item)
+                                if (consent != null) {
+                                    pendingDelete = item
+                                    playerDeleteLauncher.launch(androidx.activity.result.IntentSenderRequest.Builder(consent).build())
+                                } else Toast.makeText(this, "Could not delete that video", Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                    }.start()
+                }
+                .show()
         }
         sheet.add("Lock controls", R.drawable.ic_lock) { setLocked(true) }
         sheet.setOnDismiss { hideSystemBars() }.show()

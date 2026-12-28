@@ -19,6 +19,10 @@ object LibraryCache {
         lastScanMs = System.currentTimeMillis()
     }
 
+    fun remove(id: String) {
+        items = items.filter { it.id != id }
+    }
+
     fun byIds(ids: List<String>): List<LocalVideo> {
         if (ids.isEmpty()) return emptyList()
         val map = items.associateBy { it.id }

@@ -1,0 +1,37 @@
+{
+  "format": "xama-sport",
+  "version": 1,
+  "sample": true,
+  "league": "Sample",
+  "fixtures": [
+    {"id": "pl1", "league": "Premier League", "home": "North London", "away": "Mersey Red", "kickoff": "Sat 16:00", "score": "", "status": "Upcoming"},
+    {"id": "cl1", "league": "Champions League", "home": "Madrid White", "away": "Munich Red", "kickoff": "Tue 20:00", "score": "", "status": "Upcoming"},
+    {"id": "ll1", "league": "La Liga", "home": "Catalonia", "away": "Madrid White", "kickoff": "Sun 20:00", "score": "1 - 1", "status": "Full time"},
+    {"id": "sa1", "league": "Serie A", "home": "Milan Blue", "away": "Turin", "kickoff": "Sun 19:45", "score": "", "status": "Upcoming"},
+    {"id": "bl1", "league": "Bundesliga", "home": "Munich Red", "away": "Dortmund", "kickoff": "Sat 17:30", "score": "2 - 0", "status": "Full time"},
+    {"id": "l11", "league": "Ligue 1", "home": "Paris", "away": "Marseille", "kickoff": "Sun 19:45", "score": "", "status": "Upcoming"},
+    {"id": "caf1", "league": "CAF", "home": "Addis FC", "away": "Cairo Star", "kickoff": "Sat 18:00", "score": "", "status": "Upcoming"},
+    {"id": "int1", "league": "International", "home": "Ethiopia", "away": "Kenya", "kickoff": "Fri 19:00", "score": "", "status": "Upcoming"}
+  ],
+  "highlights": [],
+  "reels": [],
+  "news": [
+    {"league": "Premier League", "title": "Sample Premier League note", "body": "This is the bundled offline sample. A shop pack replaces it when sport-pack.json is copied to the phone.", "date": "Sample"},
+    {"league": "CAF", "title": "Sample CAF note", "body": "League chips filter fixtures, tables, stats, news, highlights, reels, and predictions.", "date": "Sample"}
+  ],
+  "stats": [
+    {"league": "Premier League", "player": "A. Cole", "team": "North London", "goals": 11, "assists": 5, "appearances": 14, "rating": 7.6},
+    {"league": "La Liga", "player": "J. Ruiz", "team": "Catalonia", "goals": 9, "assists": 7, "appearances": 13, "rating": 7.5},
+    {"league": "CAF", "player": "M. Bekele", "team": "Addis FC", "goals": 8, "assists": 3, "appearances": 10, "rating": 7.3}
+  ],
+  "table": [
+    {"league": "Premier League", "pos": 1, "team": "North London", "p": 14, "w": 10, "d": 3, "l": 1, "gd": 16, "pts": 33},
+    {"league": "Premier League", "pos": 2, "team": "Mersey Red", "p": 14, "w": 9, "d": 3, "l": 2, "gd": 12, "pts": 30},
+    {"league": "La Liga", "pos": 1, "team": "Catalonia", "p": 13, "w": 9, "d": 2, "l": 2, "gd": 14, "pts": 29},
+    {"league": "CAF", "pos": 1, "team": "Addis FC", "p": 10, "w": 7, "d": 2, "l": 1, "gd": 11, "pts": 23}
+  ],
+  "predictions": [
+    {"id": "pl1", "league": "Premier League", "home": "North London", "away": "Mersey Red", "kickoff": "Sat 16:00", "score": "", "status": "Pick a result"},
+    {"id": "caf1", "league": "CAF", "home": "Addis FC", "away": "Cairo Star", "kickoff": "Sat 18:00", "score": "", "status": "Pick a result"}
+  ]
+}
