@@ -8,5 +8,6 @@ public enum MediaKind
     Pdf,
     Image,
     Exe,
+    Audio,
     Other,
 }

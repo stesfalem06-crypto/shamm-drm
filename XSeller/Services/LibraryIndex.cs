@@ -33,6 +33,10 @@ public sealed class LibraryIndex : IDisposable
         [".jpg", ".jpeg", ".png", ".gif", ".webp", ".bmp", ".heic"];
     private static readonly string[] PdfExts = [".pdf"];
     private static readonly string[] ExeExts = [".exe"];
+    private static readonly string[] AudioExts =
+        [".mp3", ".m4a", ".aac", ".wav", ".flac", ".ogg", ".opus", ".wma"];
+    internal static readonly string[] DocumentExts =
+        [".pdf", ".doc", ".docx", ".txt", ".rtf", ".odt", ".xls", ".xlsx", ".ppt", ".pptx", ".csv"];
 
     private static readonly HashSet<string> SkipDirNames = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -96,6 +100,7 @@ public sealed class LibraryIndex : IDisposable
         Task.Run(() =>
         {
             try { LoadCache(); } catch { /* corrupt cache: ignore, rescan rebuilds */ }
+            try { Changed?.Invoke(); } catch { }
             MarkChanged();
             FullRescan();
         });
@@ -114,6 +119,9 @@ public sealed class LibraryIndex : IDisposable
         });
         return true;
     }
+
+    /// <summary>Register a root without scanning. Used by cache tests.</summary>
+    internal bool RegisterRootOnly(string path) => AddRootInternal(path);
 
     /// <summary>Register a root and scan it on this thread. Used by tests.</summary>
     internal bool AddRootSync(string path)
@@ -290,6 +298,7 @@ public sealed class LibraryIndex : IDisposable
         if (PdfExts.Contains(ext, StringComparer.OrdinalIgnoreCase)) return MediaKind.Pdf;
         if (ImageExts.Contains(ext, StringComparer.OrdinalIgnoreCase)) return MediaKind.Image;
         if (ExeExts.Contains(ext, StringComparer.OrdinalIgnoreCase)) return MediaKind.Exe;
+        if (AudioExts.Contains(ext, StringComparer.OrdinalIgnoreCase)) return MediaKind.Audio;
         return MediaKind.Other;
     }
 
@@ -563,14 +572,17 @@ public sealed class LibraryIndex : IDisposable
     /// sorted, cancellable. Call from a background thread.
     /// </summary>
     public List<LibraryItem> Search(string? query, Func<LibraryItem, bool>? filter,
-        SortColumn sort, bool descending, CancellationToken ct)
+        SortColumn sort, bool descending, CancellationToken ct) =>
+        Search(query, filter, sort, descending, ct, SearchOptions.Default);
+
+    public List<LibraryItem> Search(string? query, Func<LibraryItem, bool>? filter,
+        SortColumn sort, bool descending, CancellationToken ct, SearchOptions? options)
     {
         // Pre-sorted snapshot (cached per sort order until the index changes), so a
         // keystroke is a single ordered parallel filter pass with no per-query sort.
         var all = SortedSnapshot(sort, descending, ct);
-        var tokens = (query ?? "").ToLowerInvariant()
-            .Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-        if (tokens.Length == 0 && filter == null) return new List<LibraryItem>(all);
+        var parsed = SearchQuery.Parse(query, options ?? SearchOptions.Default);
+        if (parsed.IsEmpty && filter == null) return new List<LibraryItem>(all);
 
         const int chunk = 16_384;
         var chunks = (all.Length + chunk - 1) / chunk;
@@ -582,13 +594,8 @@ public sealed class LibraryIndex : IDisposable
             for (var i = c * chunk; i < end; i++)
             {
                 var it = all[i];
-                var blob = it.SearchBlob;
-                var ok = true;
-                for (var t = 0; t < tokens.Length; t++)
-                {
-                    if (blob.IndexOf(tokens[t], StringComparison.Ordinal) < 0) { ok = false; break; }
-                }
-                if (ok && (filter == null || filter(it))) local.Add(it);
+                if (!parsed.Matches(it)) continue;
+                if (filter == null || filter(it)) local.Add(it);
             }
             parts[c] = local;
         });
@@ -639,6 +646,26 @@ public sealed class LibraryIndex : IDisposable
     /// <summary>Back-compat simple search (Phase 1 signature).</summary>
     public List<LibraryItem> Search(string? query, int max = 500) =>
         Search(query, null, SortColumn.Name, false, CancellationToken.None).Take(max).ToList();
+
+    internal void SaveCacheNow()
+    {
+        _cacheDirty = 1;
+        SaveCacheSafe();
+    }
+
+    internal int LoadCacheNow()
+    {
+        LoadCache();
+        return _items.Count;
+    }
+
+    internal static bool IsDocument(LibraryItem it)
+    {
+        if (it.IsFolder) return false;
+        if (it.IsProtectedPdf || it.Kind == MediaKind.Pdf) return true;
+        var ext = Path.GetExtension(it.FilePath);
+        return DocumentExts.Contains(ext, StringComparer.OrdinalIgnoreCase);
+    }
 
     // ---------------------------------------------------------------- cache
 

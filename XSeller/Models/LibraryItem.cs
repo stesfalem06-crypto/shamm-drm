@@ -38,8 +38,8 @@ public class LibraryItem
     /// <summary>Full path for hover tooltip and the status bar.</summary>
     public string PathTooltip => FilePath;
 
-    /// <summary>Small glyph so folders read as folders and files as files.</summary>
-    public string KindGlyph => IsFolder ? "📁" : IsEncrypted ? "🔒" : "📄";
+    /// <summary>Cache key for the Windows shell icon (extension or folder).</summary>
+    public string IconKey => IsFolder ? ":folder:" : (System.IO.Path.GetExtension(FilePath) ?? "").ToLowerInvariant();
 
     public string TypeLabel => IsFolder ? "Folder"
         : IsEncrypted ? "Protected (" + FormatLabel + ")"
@@ -54,6 +54,7 @@ public class LibraryItem
         MediaKind.Pdf => "PDF",
         MediaKind.Image => "Image",
         MediaKind.Exe => "Exe",
+        MediaKind.Audio => "Audio",
         _ => "File",
     };
 

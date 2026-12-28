@@ -11,7 +11,7 @@ namespace XSeller;
 
 public partial class MainWindow : Window
 {
-    private enum FilterKind { All, Video, Pdf, Image, Exe, Protected }
+    private enum FilterKind { Everything, Video, Audio, Protected, Folders, Document, Picture }
 
     private readonly AdbService _adb = new();
     private readonly LedgerDatabase _ledger = new();
@@ -30,12 +30,16 @@ public partial class MainWindow : Window
     private List<MtpPhone> _mtpPhones = new();
     private readonly System.Collections.ObjectModel.ObservableCollection<DeviceRow> _deviceRows = new();
     private readonly List<LibraryItem> _queue = new();
-    private FilterKind _filter = FilterKind.All;
+    private FilterKind _filter = FilterKind.Everything;
     private string _shopName = "Shop";
     private SortColumn _sort = SortColumn.Name;
     private bool _sortDesc;
     private CancellationTokenSource? _searchCts;
     private bool _sending;
+    private readonly UiSettings _ui = UiSettings.Load();
+    private SearchOptions _searchOpt = new();
+    private bool _dashboardOpen;
+    private List<LibraryItem> _lastResults = new();
 
     private readonly string _shopNamePath = Path.Combine(FirstRunBootstrap.DocsRoot, "shopname.txt");
 
@@ -60,7 +64,10 @@ public partial class MainWindow : Window
         _batch = new BatchSender(_adb, _mtp, _transfer);
         LoadShopName();
         _settlement = new SettlementExporter(_ledger, _shopName);
-        ShopNameText.Text = "·  " + _shopName;
+        ShopNameText.Text = _shopName;
+        _searchOpt = _ui.Search?.Clone() ?? new SearchOptions();
+        ApplyUiSettingsToMenus();
+        RebuildBookmarksMenu();
         try { Accounts.Instance.Set("shop_name", _shopName); } catch { }
 
         // Ensure canonical Library/Plain folders always exist for drops even if removed from index.
@@ -77,9 +84,10 @@ public partial class MainWindow : Window
         ScanEverythingCheck.IsChecked = _index.ScanEverything;
         _index.Start(LibraryRootsStore.LoadOrSeed());
         RefreshRootsList();
-        StyleChips();
+        ApplyFilterFromSettings();
         ApplySearch();
         RefreshDebt();
+        ApplyDashboard(_ui.DashboardOpen, persist: false);
 
         DevicesList.ItemsSource = _deviceRows;
         _adb.DevicesChanged += devices => Dispatcher.BeginInvoke(() => OnDevices(devices));
@@ -108,7 +116,11 @@ public partial class MainWindow : Window
             if (warn.Count > 0) StatusText.Text = "⚠ Tamper warning: " + warn[0] + (warn.Count > 1 ? $" (+{warn.Count - 1} more — see Admin dashboard)" : "");
         };
         SearchBox.PreviewKeyDown += SearchBox_PreviewKeyDown;
-        Closed += (_, _) => { _usbTimer?.Stop(); _mtp.Dispose(); _adb.Dispose(); _index.Dispose(); };
+        Closed += (_, _) =>
+        {
+            PersistUiSettings();
+            _usbTimer?.Stop(); _mtp.Dispose(); _adb.Dispose(); _index.Dispose();
+        };
     }
 
     // ---------------------------------------------------------------- USB / WMI hints
@@ -308,26 +320,11 @@ public partial class MainWindow : Window
     {
         SearchPlaceholder.Visibility = string.IsNullOrEmpty(SearchBox.Text)
             ? Visibility.Visible : Visibility.Collapsed;
-        // ~30 ms debounce: fast typists trigger one search, not one per key.
-        _searchDebounce ??= CreateDebounce();
-        _searchDebounce.Stop();
-        _searchDebounce.Start();
-    }
-
-    private System.Windows.Threading.DispatcherTimer? _searchDebounce;
-    private System.Windows.Threading.DispatcherTimer CreateDebounce()
-    {
-        var t = new System.Windows.Threading.DispatcherTimer(System.Windows.Threading.DispatcherPriority.Input)
-        { Interval = TimeSpan.FromMilliseconds(30) };
-        t.Tick += (_, _) => { t.Stop(); ApplySearch(); };
-        return t;
+        // Instant Everything-style search: cancel the previous query and run immediately.
+        ApplySearch();
     }
 
     // ---------------------------------------------------------------- responsive layout
-
-    private const double PhonePanelCollapseWidth = 900;
-    private bool _phonePanelForced;
-    private GridLength _phoneWidth = new(340);
 
     private void FitToWorkArea()
     {
@@ -349,33 +346,13 @@ public partial class MainWindow : Window
 
     private void ApplyResponsive()
     {
-        var w = ActualWidth;
-        RootGrid.Margin = new Thickness(w < 1100 || ActualHeight < 700 ? 8 : 16);
-        var narrow = w < PhonePanelCollapseWidth;
-        PhonesToggle.Visibility = narrow ? Visibility.Visible : Visibility.Collapsed;
-        var show = !narrow || _phonePanelForced;
-        if (show && PhonePanel.Visibility != Visibility.Visible)
-        {
-            PhonePanel.Visibility = Visibility.Visible;
-            PhoneCol.MinWidth = 250;
-            PhoneCol.Width = _phoneWidth;
-            SplitterCol.Width = new GridLength(10);
-        }
-        else if (!show && PhonePanel.Visibility == Visibility.Visible)
-        {
-            _phoneWidth = PhoneCol.Width;
-            PhonePanel.Visibility = Visibility.Collapsed;
-            PhoneCol.MinWidth = 0;
-            PhoneCol.Width = new GridLength(0);
-            SplitterCol.Width = new GridLength(0);
-        }
-        if (show && narrow) PhoneCol.Width = new GridLength(Math.Min(_phoneWidth.Value, Math.Max(250, w * 0.45)));
+        ApplyDashboard(_dashboardOpen, persist: false);
+        ApplyPreview(_ui.PreviewVisible);
     }
 
     private void PhonesToggle_Click(object sender, RoutedEventArgs e)
     {
-        _phonePanelForced = PhonePanel.Visibility != Visibility.Visible;
-        ApplyResponsive();
+        ApplyDashboard(!_dashboardOpen, persist: true);
     }
 
     private void PhoneDock_SizeChanged(object sender, SizeChangedEventArgs e)
@@ -387,6 +364,11 @@ public partial class MainWindow : Window
     private void SearchBox_PreviewKeyDown(object sender, KeyEventArgs e)
     {
         // Everything-style: arrows/Enter jump from the search box into the results.
+        if (e.Key == Key.Escape)
+        {
+            if (!string.IsNullOrEmpty(SearchBox.Text)) { SearchBox.Clear(); e.Handled = true; }
+            return;
+        }
         if (e.Key is Key.Down or Key.Enter && ResultsList.Items.Count > 0)
         {
             if (ResultsList.SelectedIndex < 0) ResultsList.SelectedIndex = 0;
@@ -402,10 +384,11 @@ public partial class MainWindow : Window
     private Func<LibraryItem, bool>? CurrentFilter() => _filter switch
     {
         FilterKind.Protected => i => !i.IsFolder && (i.Kind == MediaKind.Protected || i.IsEncrypted),
-        FilterKind.Video => i => !i.IsFolder && i.Kind == MediaKind.Video,
-        FilterKind.Pdf => i => !i.IsFolder && (i.Kind == MediaKind.Pdf || i.IsProtectedPdf),
-        FilterKind.Image => i => !i.IsFolder && i.Kind == MediaKind.Image,
-        FilterKind.Exe => i => !i.IsFolder && i.Kind == MediaKind.Exe,
+        FilterKind.Video => i => !i.IsFolder && (i.Kind == MediaKind.Video || (i.IsEncrypted && !i.IsProtectedPdf)),
+        FilterKind.Audio => i => !i.IsFolder && i.Kind == MediaKind.Audio,
+        FilterKind.Folders => i => i.IsFolder,
+        FilterKind.Document => i => LibraryIndex.IsDocument(i),
+        FilterKind.Picture => i => !i.IsFolder && i.Kind == MediaKind.Image,
         _ => null,
     };
 
@@ -423,7 +406,8 @@ public partial class MainWindow : Window
         List<LibraryItem> results;
         try
         {
-            results = await Task.Run(() => _index.Search(q, filter, sort, desc, cts.Token), cts.Token);
+            var opt = _searchOpt.Clone();
+            results = await Task.Run(() => _index.Search(q, filter, sort, desc, cts.Token, opt), cts.Token);
         }
         catch (OperationCanceledException) { return; }
         catch (Exception ex) { StatusText.Text = $"Search error: {ex.Message}"; return; }
@@ -435,6 +419,7 @@ public partial class MainWindow : Window
             keep = ResultsList.SelectedItems.Cast<LibraryItem>().Select(i => i.FilePath)
                 .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
+        _lastResults = results;
         ResultsList.ItemsSource = results;
         if (keep != null && keep.Count <= 2000)
         {
@@ -442,8 +427,8 @@ public partial class MainWindow : Window
                 if (keep.Contains(it.FilePath)) ResultsList.SelectedItems.Add(it);
         }
         LibraryEmpty.Visibility = results.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
-        IndexCountText.Text = $"{_index.Count:N0} indexed · {results.Count:N0} shown · {sw.ElapsedMilliseconds} ms"
-                              + (_index.IsScanning ? " · scanning…" : "");
+        UpdateStatusCounts(results);
+        SearchFlagsText.Text = _searchOpt.StatusFlags(FilterLabel(_filter));
         if (!_sending && StatusText.Text.StartsWith("Loading index"))
             StatusText.Text = _index.IsScanning ? "Loading index… type to search instantly." : $"Indexed {_index.Count:N0} items.";
     }
@@ -456,6 +441,8 @@ public partial class MainWindow : Window
         StatusText.Text = n == 1
             ? $"{it.Name}  ·  {it.FilePath}"
             : $"{n} selected  ·  {it.Name}  ·  {it.FilePath}";
+        UpdateStatusCounts(_lastResults);
+        UpdatePreview(it);
     }
 
     private void ResultsHeader_Click(object sender, RoutedEventArgs e)
@@ -472,7 +459,7 @@ public partial class MainWindow : Window
 
     private static string HeaderText(string tag) => tag switch
     {
-        "Modified" => "Date modified",
+        "Modified" => "Date Modified",
         _ => tag,
     };
 
@@ -485,7 +472,9 @@ public partial class MainWindow : Window
     {
         var ctrl = (Keyboard.Modifiers & ModifierKeys.Control) != 0;
         var shift = (Keyboard.Modifiers & ModifierKeys.Shift) != 0;
-        if (e.Key == Key.Enter && ctrl) { OpenItems(SelectedItems()); e.Handled = true; }
+        if (e.Key == Key.F9) { _ = SendSelectionNow(); e.Handled = true; }
+        else if (e.Key == Key.Enter && ctrl && shift) { _ = QueueAndSend(); e.Handled = true; }
+        else if (e.Key == Key.Enter && ctrl) { OpenItems(SelectedItems()); e.Handled = true; }
         else if (e.Key == Key.Enter) { QueueSelection(); e.Handled = true; }
         else if (e.Key == Key.C && ctrl && shift) { CopyPaths(); e.Handled = true; }
         else if (e.Key == Key.A && ctrl) { ResultsList.SelectAll(); e.Handled = true; }
@@ -586,47 +575,15 @@ public partial class MainWindow : Window
     }
     private void MenuCopyPath_Click(object sender, RoutedEventArgs e) => CopyPaths();
     private void MenuQueue_Click(object sender, RoutedEventArgs e) => QueueSelection();
-    private async void MenuSend_Click(object sender, RoutedEventArgs e) => await SendAsync(SelectedItems());
-
-    private void StyleChips()
-    {
-        void Paint(Border b, bool on)
-        {
-            b.Background = new SolidColorBrush(
-                on ? Color.FromRgb(0xFF, 0x6B, 0x2C) : Color.FromRgb(0x2A, 0x2A, 0x3A));
-            if (b.Child is TextBlock tb)
-            {
-                tb.Foreground = on ? Brushes.White : new SolidColorBrush(Color.FromRgb(0x8E, 0x8E, 0x9C));
-                tb.FontWeight = on ? FontWeights.SemiBold : FontWeights.Normal;
-            }
-        }
-        Paint(ChipAll, _filter == FilterKind.All);
-        Paint(ChipVideo, _filter == FilterKind.Video);
-        Paint(ChipPdf, _filter == FilterKind.Pdf);
-        Paint(ChipImage, _filter == FilterKind.Image);
-        Paint(ChipExe, _filter == FilterKind.Exe);
-        Paint(ChipProtected, _filter == FilterKind.Protected);
-    }
+    private async void MenuSend_Click(object sender, RoutedEventArgs e) => await SendSelectionNow();
 
     private void SetFilter(FilterKind kind)
     {
         _filter = kind;
-        StyleChips();
+        SyncFilterUi();
         ApplySearch();
+        PersistUiSettings();
     }
-
-    private void ChipAll_Click(object sender, MouseButtonEventArgs e)
-        => SetFilter(FilterKind.All);
-    private void ChipVideo_Click(object sender, MouseButtonEventArgs e)
-        => SetFilter(FilterKind.Video);
-    private void ChipPdf_Click(object sender, MouseButtonEventArgs e)
-        => SetFilter(FilterKind.Pdf);
-    private void ChipImage_Click(object sender, MouseButtonEventArgs e)
-        => SetFilter(FilterKind.Image);
-    private void ChipExe_Click(object sender, MouseButtonEventArgs e)
-        => SetFilter(FilterKind.Exe);
-    private void ChipProtected_Click(object sender, MouseButtonEventArgs e)
-        => SetFilter(FilterKind.Protected);
 
     private void OnDevices(List<ConnectedDevice> devices)
     {
@@ -744,13 +701,14 @@ public partial class MainWindow : Window
         if (locked > 0)
             DeviceBanner.Text = "Phone detected — unlock it, pull down the notification bar, tap “USB” and choose “File transfer”. Tap Allow if asked.";
         else if (ready > 0)
-            DeviceBanner.Text = $"{ready} phone(s) ready. Select files (Enter adds to queue), tick phones, press Send.";
+            DeviceBanner.Text = $"{ready} phone(s) ready. Select files, press F9 to send, or Enter to queue.";
         else if (unauthorized > 0)
             DeviceBanner.Text = "Phone detected — unlock the screen and tap Allow. X Seller will connect automatically.";
         else if (driver > 0)
             DeviceBanner.Text = "Phone detected but Windows has no driver for it — click “Install phone drivers”, or switch the phone to File transfer.";
         else
             DeviceBanner.Visibility = Visibility.Collapsed;
+        UpdatePhonePills();
     }
 
     private void RefreshDebt()
@@ -771,7 +729,9 @@ public partial class MainWindow : Window
         var on = Accounts.Instance.Enabled;
         UserButton.Content = on ? $"👤 {Session.UserName}{(Session.IsAdmin ? " (admin)" : "")}" : "👤 Accounts off";
         AdminButton.Visibility = Session.IsAdmin ? Visibility.Visible : Visibility.Collapsed;
+        AdminMenu.Visibility = Session.IsAdmin ? Visibility.Visible : Visibility.Collapsed;
         SetPriceMenu.Visibility = Session.IsAdmin ? Visibility.Visible : Visibility.Collapsed;
+        UserMenu.Header = on ? Session.UserName + (Session.IsAdmin ? " (admin)" : "") : "Accounts off";
     }
 
     private bool SignIn(bool allowCancel)
@@ -867,6 +827,7 @@ public partial class MainWindow : Window
             StatusText.Text = "Select files in the list (or queue them with Enter) first.";
             return false;
         }
+        EnsureReadyPhonesTicked();
         var rows = _deviceRows.Where(r => r.IsChecked && r.IsReady).ToList();
         if (rows.Count == 0)
         {
@@ -1068,6 +1029,7 @@ public partial class MainWindow : Window
             if (!result.Found) return;
             Dispatcher.BeginInvoke(() =>
             {
+                FeedbackStatusText.Text = "Ratings & feedback: " + result.Message;
                 if (result.Counts != null && (result.Counts.RatingsUpserted > 0 || result.Counts.CommentsInserted > 0))
                     StatusText.Text = result.Message;
             });
@@ -1119,6 +1081,7 @@ public partial class MainWindow : Window
                 row.PassDetail = "";
             }
         }
+        UpdatePhonePills();
     }
 
     private List<Views.ConnectedPhone> IdentifiedPhones() =>

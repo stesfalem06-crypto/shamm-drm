@@ -14,12 +14,16 @@ public static class FirstRunBootstrap
 
     public static string LibraryDir => Path.Combine(DocsRoot, "Library");
     public static string PlainDir => Path.Combine(DocsRoot, "Plain");
+    public static string TrailersDir => Path.Combine(DocsRoot, "Trailers");
+    public static string SportDir => Path.Combine(DocsRoot, "Sport");
     public static string MarkerPath => Path.Combine(DocsRoot, ".ready");
 
     public static void Run()
     {
         Directory.CreateDirectory(LibraryDir);
         Directory.CreateDirectory(PlainDir);
+        Directory.CreateDirectory(TrailersDir);
+        Directory.CreateDirectory(SportDir);
         Directory.CreateDirectory(DocsRoot);
 
         // Shop name default once
@@ -40,6 +44,20 @@ public static class FirstRunBootstrap
                 "Optional: put open (non-encrypted) media here for fast search + send.\n" +
                 "Supported: video, PDF, images, and .exe. Downloads / Videos / Desktop are\n" +
                 "also indexed by default (customize via Add / Remove media folder).\n");
+
+        var readmeTrailers = Path.Combine(TrailersDir, "PUT_TRAILERS_HERE.txt");
+        if (!File.Exists(readmeTrailers))
+            File.WriteAllText(readmeTrailers,
+                "Put offline trailer videos in this folder.\n" +
+                "In X Seller, click Tools › Sync Trailers & Sport Pack (or the Dashboard button)\n" +
+                "to copy them to the phone. They are never copied automatically on USB plug-in.\n");
+
+        var readmeSport = Path.Combine(SportDir, "PUT_SPORT_PACK_HERE.txt");
+        if (!File.Exists(readmeSport))
+            File.WriteAllText(readmeSport,
+                "Put sport-pack.json plus highlight / reel videos in this folder.\n" +
+                "In X Seller, click Tools › Sync Trailers & Sport Pack to copy them to the phone.\n" +
+                "They are never copied automatically on USB plug-in.\n");
 
         // The adb server is started by AdbService's watcher thread (without redirected
         // pipes, which would hang on the forked daemon). Nothing to do here, so launch
