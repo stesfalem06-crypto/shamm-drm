@@ -15,8 +15,8 @@ data class SportFixture(
     val league: String = "",
 )
 
-data class SportClip(val title: String = "", val file: String = "", val league: String = "")
-data class SportNews(val title: String = "", val body: String = "", val date: String = "", val league: String = "")
+data class SportClip(val title: String = "", val file: String = "", val league: String = "", val image: String = "")
+data class SportNews(val title: String = "", val body: String = "", val date: String = "", val league: String = "", val image: String = "")
 data class SportStat(
     val player: String = "",
     val team: String = "",
@@ -25,6 +25,7 @@ data class SportStat(
     val assists: Int = 0,
     val appearances: Int = 0,
     val rating: Double = 0.0,
+    val image: String = "",
 )
 data class SportRow(
     val pos: Int = 0,
@@ -119,6 +120,19 @@ object SportStore {
         File(XamaStorage.mediaDir(context), "sport/reels"),
         File(XamaStorage.publicDir(android.os.Environment.DIRECTORY_DOWNLOADS), "Xama/Sport/Reels"),
     )
+
+    fun imageFile(context: Context, name: String): File? {
+        if (name.isBlank()) return null
+        val dirs = listOf(
+            File(XamaStorage.mediaDir(context), "sport/images"),
+            File(XamaStorage.publicDir(android.os.Environment.DIRECTORY_DOWNLOADS), "Xama/Sport/images"),
+        )
+        for (dir in dirs) {
+            val file = File(dir, name)
+            if (file.isFile) return file
+        }
+        return null
+    }
 
     fun clipFile(dirs: List<File>, name: String): File? {
         if (name.isBlank()) return null
