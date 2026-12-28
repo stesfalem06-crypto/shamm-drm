@@ -41,7 +41,8 @@ object SportPanel {
                 body.addView(label(activity, "${it.league.ifBlank { pack.league }}\n${it.title}\n${it.body}", 15f, false))
             }
             "Stats" -> pack.stats.filter { keep(it.league) }.forEach {
-                body.addView(label(activity, "${it.player} · ${it.team}\nGoals ${it.goals}  Assists ${it.assists}  Apps ${it.appearances}  Rating ${it.rating}", 15f, false))
+                val rating = if (it.rating > 0.0) "  Rating ${it.rating}" else ""
+                body.addView(label(activity, "${it.player} · ${it.team}\nGoals ${it.goals}  Assists ${it.assists}  Apps ${it.appearances}$rating", 15f, false))
             }
             "Table" -> {
                 val rows = pack.table.filter { keep(it.league) }

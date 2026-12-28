@@ -34,4 +34,25 @@ class SportPackTest {
         assertTrue(SportLeagues.matches("CAF", "CAF", ""))
         assertTrue(!SportLeagues.matches("CAF", "Premier League", ""))
     }
+
+    @Test
+    fun bundledDecember28PackParsesAllSevenLeagues() {
+        val file = listOf(
+            java.io.File("src/main/assets/sport-pack-sample.json"),
+            java.io.File("app/src/main/assets/sport-pack-sample.json"),
+        ).first { it.isFile }
+        val pack = Gson().fromJson(file.readText(), SportPack::class.java)
+        assertEquals("xama-sport", pack.format)
+        assertEquals(1, pack.version)
+        assertEquals(84, pack.fixtures.size)
+        assertEquals(76, pack.table.size)
+        assertEquals(35, pack.stats.size)
+        assertEquals(11, pack.news.size)
+        assertEquals(10, pack.predictions.size)
+        assertEquals(
+            listOf("Premier League", "Champions League", "La Liga", "Serie A", "Bundesliga", "Ligue 1", "CAF"),
+            SportLeagues.present(pack),
+        )
+        assertTrue(pack.stats.all { it.goals >= 0 && it.appearances >= 0 })
+    }
 }
