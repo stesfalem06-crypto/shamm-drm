@@ -54,14 +54,27 @@ object SportPanel {
         fun hit(vararg parts: String) = query.isBlank() || parts.any { it.contains(query, ignoreCase = true) }
 
         when (section) {
-            "Highlights" -> media(activity, body, pack.highlights.filter { keepLeague(it.league) && hit(it.title, it.league) }.map {
-                Triple(it.title, SportStore.clipFile(SportStore.highlightDirs(activity), it.file), it.league)
-            }, reels = false)
-            "Reels" -> media(activity, body, pack.reels.filter { keepLeague(it.league) && hit(it.title, it.league) }.map {
-                Triple(it.title, SportStore.clipFile(SportStore.reelDirs(activity), it.file), it.league)
-            }, reels = true)
-            "News" -> pack.news.filter { keepLeague(it.league) && hit(it.title, it.body, it.league) }.forEach {
-                body.addView(newsCard(activity, it, pack.league))
+            "Highlights" -> media(activity, body, mergeClips(
+                pack.highlights.filter { keepLeague(it.league) && hit(it.title, it.league) }.map {
+                    Triple(it.title, SportStore.clipFile(SportStore.highlightDirs(activity), it.file), it.league)
+                },
+                detected(activity, com.shammapps.xama.sport.SportVideoScan.HIGHLIGHTS, selected) { hit(*it) },
+            ), reels = false)
+            "Reels" -> media(activity, body, mergeClips(
+                pack.reels.filter { keepLeague(it.league) && hit(it.title, it.league) }.map {
+                    Triple(it.title, SportStore.clipFile(SportStore.reelDirs(activity), it.file), it.league)
+                },
+                detected(activity, com.shammapps.xama.sport.SportVideoScan.REELS, selected) { hit(*it) },
+            ), reels = true)
+            "News" -> {
+                val newsVideos = detected(activity, com.shammapps.xama.sport.SportVideoScan.NEWS, selected) { hit(*it) }
+                if (newsVideos.isNotEmpty()) media(activity, body, newsVideos, reels = false)
+                pack.news.filter { keepLeague(it.league) && hit(it.title, it.body, it.league) }.forEach {
+                    body.addView(newsCard(activity, it, pack.league))
+                }
+                if (newsVideos.isEmpty() && pack.news.none { keepLeague(it.league) && hit(it.title, it.body, it.league) }) {
+                    body.addView(emptyCard(activity, "No news yet", "Sport news videos and articles will appear here."))
+                }
             }
             "Stats" -> {
                 val rows = pack.stats.filter { keepLeague(it.league) && hit(it.player, it.team, it.league) }.sortedByDescending { it.goals }
@@ -333,6 +346,32 @@ object SportPanel {
         }
         card.addView(picks)
         return card
+    }
+
+    private fun detected(
+        activity: Activity,
+        kind: String,
+        league: String,
+        hit: (Array<out String>) -> Boolean,
+    ): List<Triple<String, java.io.File?, String>> {
+        return com.shammapps.xama.sport.SportVideoScan.scan(activity, com.shammapps.xama.data.LibraryCache.items)
+            .filter { it.kind == kind }
+            .filter { league == "All" || it.league.isBlank() || it.league.equals(league, true) }
+            .filter { hit(arrayOf(it.title, it.league, it.path)) }
+            .map { Triple(it.title, it.path.takeIf { path -> path.isNotBlank() }?.let { path -> java.io.File(path) }, it.league) }
+    }
+
+    private fun mergeClips(
+        packed: List<Triple<String, java.io.File?, String>>,
+        found: List<Triple<String, java.io.File?, String>>,
+    ): List<Triple<String, java.io.File?, String>> {
+        val seen = HashSet<String>()
+        val out = ArrayList<Triple<String, java.io.File?, String>>()
+        for (item in packed + found) {
+            val key = item.second?.absolutePath?.lowercase() ?: item.first.lowercase()
+            if (seen.add(key)) out += item
+        }
+        return out
     }
 
     private fun media(activity: Activity, body: LinearLayout, items: List<Triple<String, java.io.File?, String>>, reels: Boolean) {
