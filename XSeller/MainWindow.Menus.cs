@@ -41,6 +41,7 @@ public partial class MainWindow
 
     private void PersistUiSettings()
     {
+        if (!_windowReady || ViewFiltersMenu == null || ViewStatusMenu == null || ViewPreviewMenu == null) return;
         _ui.DashboardOpen = _dashboardOpen;
         _ui.FiltersVisible = ViewFiltersMenu.IsChecked;
         _ui.StatusBarVisible = ViewStatusMenu.IsChecked;
@@ -247,7 +248,9 @@ public partial class MainWindow
 
     private void FilterCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (_syncingUi) return;
+        // ComboBox selects its first item while XAML is still loading, before later
+        // named controls exist. Ignore that event so startup cannot crash.
+        if (!_windowReady || _syncingUi) return;
         if (FilterCombo.SelectedItem is ComboBoxItem item)
             SetFilter(ParseFilter(item.Content?.ToString()));
     }

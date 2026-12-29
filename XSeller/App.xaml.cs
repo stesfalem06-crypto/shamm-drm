@@ -23,6 +23,8 @@ public partial class App : Application
                 catch { }
             }
             args.Handled = true;
+            if (MainWindow == null || !MainWindow.IsLoaded)
+                Shutdown(1);
         };
         AppDomain.CurrentDomain.UnhandledException += (_, args) =>
         {

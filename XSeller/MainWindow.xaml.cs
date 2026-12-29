@@ -39,6 +39,8 @@ public partial class MainWindow : Window
     private readonly UiSettings _ui = UiSettings.Load();
     private SearchOptions _searchOpt = new();
     private bool _dashboardOpen;
+    private bool _windowReady;
+    private bool _servicesStarted;
     private List<LibraryItem> _lastResults = new();
 
     private readonly string _shopNamePath = Path.Combine(FirstRunBootstrap.DocsRoot, "shopname.txt");
@@ -51,6 +53,7 @@ public partial class MainWindow : Window
             StartupLog.Write(ex, "MainWindow XAML");
             throw;
         }
+        _windowReady = true;
         StartupLog.Write("MainWindow XAML loaded");
         try
         {
@@ -88,40 +91,34 @@ public partial class MainWindow : Window
             RefreshRootsList();
             ApplySearch(keepSelection: true);
         });
-        _index.ScanEverything = LibraryRootsStore.LoadScanEverything();
-        ScanEverythingCheck.IsChecked = _index.ScanEverything;
-        _index.Start(LibraryRootsStore.LoadOrSeed());
-        RefreshRootsList();
-        ApplyFilterFromSettings();
-        ApplySearch();
-        RefreshDebt();
-        ApplyDashboard(_ui.DashboardOpen, persist: false);
+        try
+        {
+            _index.ScanEverything = LibraryRootsStore.LoadScanEverything();
+            ScanEverythingCheck.IsChecked = _index.ScanEverything;
+            RefreshRootsList();
+            ApplyFilterFromSettings();
+            RefreshDebt();
+            ApplyDashboard(_ui.DashboardOpen, persist: false);
+        }
+        catch (Exception ex) { StartupLog.Write(ex, "MainWindow settings"); }
 
         DevicesList.ItemsSource = _deviceRows;
-        _adb.DevicesChanged += devices => Dispatcher.BeginInvoke(() => OnDevices(devices));
-        _adb.StatusChanged += st => Dispatcher.BeginInvoke(() => AdbStatusText.Text = st);
-        AdbStatusText.Text = _adb.AdbPath == null ? "adb: not found" : $"adb: {_adb.AdbPath} | starting server…";
-        // Primary: MTP (no USB debugging). Secondary: adb. The list never depends on adb.
-        _mtp.PhonesChanged += phones => Dispatcher.BeginInvoke(() =>
-        {
-            _mtpPhones = phones;
-            RebuildDeviceRows();
-        });
-        _mtp.Start(2000);
-        _adb.StartWatching(1000);
-        StartUsbScan();
-
         StatusText.Text = "Loading index… type to search instantly.";
         SourceInitialized += (_, _) => FitToWorkArea();
         SizeChanged += (_, _) => ApplyResponsive();
         Loaded += (_, _) =>
         {
             ApplyResponsive();
+            StartBackgroundServices();
             if (Accounts.Instance.Enabled && !SignIn(allowCancel: false)) { Close(); return; }
             SearchBox.Focus(); Keyboard.Focus(SearchBox);
             Dispatcher.BeginInvoke(() => UpdateChecker.OfferIfNewer(this), System.Windows.Threading.DispatcherPriority.ApplicationIdle);
-            var warn = Integrity.Warnings(_ledger, _closings);
-            if (warn.Count > 0) StatusText.Text = "⚠ Tamper warning: " + warn[0] + (warn.Count > 1 ? $" (+{warn.Count - 1} more — see Admin dashboard)" : "");
+            try
+            {
+                var warn = Integrity.Warnings(_ledger, _closings);
+                if (warn.Count > 0) StatusText.Text = "⚠ Tamper warning: " + warn[0] + (warn.Count > 1 ? $" (+{warn.Count - 1} more — see Admin dashboard)" : "");
+            }
+            catch (Exception ex) { StartupLog.Write(ex, "Integrity check"); }
         };
         SearchBox.PreviewKeyDown += SearchBox_PreviewKeyDown;
         Closed += (_, _) =>
@@ -342,8 +339,41 @@ public partial class MainWindow : Window
         catch { _shopName = "Shop"; }
     }
 
+    private void StartBackgroundServices()
+    {
+        if (_servicesStarted) return;
+        _servicesStarted = true;
+        try
+        {
+            _index.Start(LibraryRootsStore.LoadOrSeed());
+            RefreshRootsList();
+            ApplySearch();
+        }
+        catch (Exception ex)
+        {
+            StartupLog.Write(ex, "Index start");
+            StatusText.Text = "Index could not start. Search will retry after Refresh.";
+        }
+        try
+        {
+            _adb.DevicesChanged += devices => Dispatcher.BeginInvoke(() => OnDevices(devices));
+            _adb.StatusChanged += st => Dispatcher.BeginInvoke(() => AdbStatusText.Text = st);
+            AdbStatusText.Text = _adb.AdbPath == null ? "adb: not found" : $"adb: {_adb.AdbPath} | starting server…";
+            _mtp.PhonesChanged += phones => Dispatcher.BeginInvoke(() =>
+            {
+                _mtpPhones = phones;
+                RebuildDeviceRows();
+            });
+            _mtp.Start(2000);
+            _adb.StartWatching(1000);
+            StartUsbScan();
+        }
+        catch (Exception ex) { StartupLog.Write(ex, "Phone watchers"); }
+    }
+
     private void SearchBox_TextChanged(object sender, TextChangedEventArgs e)
     {
+        if (!_windowReady) return;
         SearchPlaceholder.Visibility = string.IsNullOrEmpty(SearchBox.Text)
             ? Visibility.Visible : Visibility.Collapsed;
         // Instant Everything-style search: cancel the previous query and run immediately.
@@ -421,6 +451,7 @@ public partial class MainWindow : Window
     /// <summary>Runs the search on a background thread; a newer keystroke cancels the older one.</summary>
     private async void ApplySearch(bool keepSelection = false)
     {
+        if (!_windowReady || ResultsList == null || SearchBox == null) return;
         _searchCts?.Cancel();
         var cts = new CancellationTokenSource();
         _searchCts = cts;
