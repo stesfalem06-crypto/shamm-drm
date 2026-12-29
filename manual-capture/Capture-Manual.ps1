@@ -18,6 +18,9 @@ public static class NativeWin {
     public const int SW_MAXIMIZE = 3;
     [DllImport("user32.dll")] public static extern bool SetCursorPos(int X, int Y);
     [DllImport("user32.dll")] public static extern void mouse_event(int dwFlags, int dx, int dy, int dwData, int dwExtraInfo);
+    [DllImport("user32.dll")] public static extern void keybd_event(byte bVk, byte bScan, uint dwFlags, UIntPtr dwExtraInfo);
+    public const byte VK_CONTROL = 0x11;
+    public const uint KEYEVENTF_KEYUP = 0x0002;
     public const int SW_RESTORE = 9;
     public const int MOUSEEVENTF_LEFTDOWN = 0x02;
     public const int MOUSEEVENTF_LEFTUP = 0x04;
@@ -233,10 +236,10 @@ function Add-ListItem($window, [string]$fileName) {
     # Ctrl+click adds the row to the current selection.
     $pt = $item.GetClickablePoint()
     [NativeWin]::SetCursorPos([int]$pt.X, [int]$pt.Y) | Out-Null
-    [System.Windows.Forms.SendKeys]::SendWait("{CTRLDOWN}")
+    [NativeWin]::keybd_event([NativeWin]::VK_CONTROL, 0, 0, [UIntPtr]::Zero)
     [NativeWin]::mouse_event([NativeWin]::MOUSEEVENTF_LEFTDOWN, 0, 0, 0, 0)
     [NativeWin]::mouse_event([NativeWin]::MOUSEEVENTF_LEFTUP, 0, 0, 0, 0)
-    [System.Windows.Forms.SendKeys]::SendWait("{CTRLUP}")
+    [NativeWin]::keybd_event([NativeWin]::VK_CONTROL, 0, [NativeWin]::KEYEVENTF_KEYUP, [UIntPtr]::Zero)
     Start-Sleep -Milliseconds 200
 }
 
