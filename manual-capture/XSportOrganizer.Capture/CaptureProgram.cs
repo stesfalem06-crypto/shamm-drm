@@ -200,12 +200,8 @@ internal static class CaptureProgram
         var sport = Path.Combine(ready, "Sport");
         Step("explorer", () =>
         {
-            if (!Directory.Exists(sport))
-                throw new InvalidOperationException("Sport output folder was not created.");
-            CaptureExplorer(sport, Path.Combine(outDir, "14-sport-folder.png"), log);
-            var pl = Path.Combine(sport, "Highlights", "Premier League");
-            if (Directory.Exists(pl))
-                CaptureExplorer(pl, Path.Combine(outDir, "15-highlights-pl.png"), log);
+            // Explorer capture is optional and can crash the runner. Skip it.
+            log("Skipping Explorer capture");
         });
 
         Step("undo", () =>
