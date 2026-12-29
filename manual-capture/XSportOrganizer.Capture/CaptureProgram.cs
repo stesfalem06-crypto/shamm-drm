@@ -33,6 +33,15 @@ internal static class CaptureProgram
 
         var app = new App { ShutdownMode = ShutdownMode.OnExplicitShutdown };
         app.InitializeComponent();
+        app.DispatcherUnhandledException += (_, e) =>
+        {
+            Log("DISPATCHER FAILED: " + e.Exception);
+            e.Handled = true;
+        };
+        AppDomain.CurrentDomain.UnhandledException += (_, e) =>
+        {
+            Log("UNHANDLED: " + e.ExceptionObject);
+        };
         app.Startup += (_, _) =>
         {
             try
@@ -77,8 +86,16 @@ internal static class CaptureProgram
 
         void Step(string name, Action action)
         {
-            try { action(); }
-            catch (Exception ex) { log("STATE FAILED " + name + ": " + ex.Message); }
+            try
+            {
+                log("STATE START " + name);
+                action();
+                log("STATE OK " + name);
+            }
+            catch (Exception ex)
+            {
+                log("STATE FAILED " + name + ": " + ex);
+            }
         }
 
         Step("empty", () =>
@@ -189,7 +206,7 @@ internal static class CaptureProgram
         {
             log("Organize");
             InvokeClick(window, "Organize_Click");
-            WaitForDone(window);
+            WaitForIdle(window);
             Pump(window);
             Save(window, Path.Combine(outDir, "13-organize-done.png"),
                 Highlight(window, "Organize", 1),
@@ -198,26 +215,8 @@ internal static class CaptureProgram
         });
 
         var sport = Path.Combine(ready, "Sport");
-        Step("explorer", () =>
-        {
-            // Explorer capture is optional and can crash the runner. Skip it.
-            log("Skipping Explorer capture");
-        });
-
-        Step("undo", () =>
-        {
-            log("Undo");
-            InvokeClick(window, "Undo_Click");
-            Pump(window);
-            Save(window, Path.Combine(outDir, "16-undo.png"), Highlight(window, "Undo Last Batch", 1));
-        });
-
         Step("check", () =>
         {
-            log("Organize again for check/clean");
-            InvokeClick(window, "Organize_Click");
-            WaitForDone(window);
-
             var messyDir = Path.Combine(sport, "Highlights");
             Directory.CreateDirectory(messyDir);
             var messy = Path.Combine(messyDir, "Chelsea vs Arsenal.mp4");
@@ -236,9 +235,34 @@ internal static class CaptureProgram
         Step("clean", () =>
         {
             InvokeClick(window, "CleanSport_Click");
-            WaitForDone(window);
+            WaitForIdle(window);
             Pump(window);
-            Save(window, Path.Combine(outDir, "19-clean-sport.png"), Highlight(window, "Clean / Retag Folder", 1));
+            Save(window, Path.Combine(outDir, "19-clean-sport.png"),
+                Highlight(window, "Clean / Retag Folder", 1),
+                Highlight(window, "Back to Organize", 2));
+        });
+
+        Step("back", () =>
+        {
+            InvokeClick(window, "BackToOrganize_Click");
+            Pump(window);
+        });
+
+        Step("explorer", () =>
+        {
+            // Optional and isolated. Check/clean shots are already saved.
+            log("Trying a short Explorer capture");
+            CaptureExplorer(sport, Path.Combine(outDir, "14-sport-folder.png"), log);
+            var highlights = Path.Combine(sport, "Highlights", "Premier League");
+            if (Directory.Exists(highlights))
+                CaptureExplorer(highlights, Path.Combine(outDir, "15-highlights-pl.png"), log);
+        });
+
+        Step("undo", () =>
+        {
+            InvokeClick(window, "Undo_Click");
+            Pump(window);
+            Save(window, Path.Combine(outDir, "16-undo.png"), Highlight(window, "Undo Last Batch", 1));
         });
 
         try { window.Close(); } catch { }
@@ -248,20 +272,20 @@ internal static class CaptureProgram
     {
         (string Name, long Size)[] samples =
         [
-            ("Arsenal vs Chelsea Extended Highlights.mp4", 48L * 1024),
-            ("Liverpool vs Manchester City Goals.mp4", 36L * 1024),
-            ("Real Madrid vs Barcelona Highlights.mp4", 42L * 1024),
-            ("Vinicius skill reel.mp4", 8L * 1024),
-            ("Salah shorts.mp4", 6L * 1024),
-            ("Arteta press conference.mp4", 14L * 1024),
-            ("Mbappe interview.mp4", 11L * 1024),
-            ("Juventus vs Napoli Highlights.mp4", 33L * 1024),
-            ("Bayern Munich goals.mp4", 29L * 1024),
-            ("PSG vs Marseille Highlights.mp4", 31L * 1024),
-            ("Al Ahly CAF final highlights.mp4", 27L * 1024),
-            ("Brazil vs Argentina World Cup highlights.mp4", 39L * 1024),
-            ("Champions League anthem reel.mp4", 7L * 1024),
-            ("Training montage.mp4", 9L * 1024)
+            ("Arsenal vs Chelsea Extended Highlights.mp4", 48L * 1024 * 1024),
+            ("Liverpool vs Manchester City Goals.mp4", 36L * 1024 * 1024),
+            ("Real Madrid vs Barcelona Highlights.mp4", 42L * 1024 * 1024),
+            ("Vinicius skill reel.mp4", 8L * 1024 * 1024),
+            ("Salah shorts.mp4", 6L * 1024 * 1024),
+            ("Arteta press conference.mp4", 14L * 1024 * 1024),
+            ("Mbappe interview.mp4", 11L * 1024 * 1024),
+            ("Juventus vs Napoli Highlights.mp4", 33L * 1024 * 1024),
+            ("Bayern Munich goals.mp4", 29L * 1024 * 1024),
+            ("PSG vs Marseille Highlights.mp4", 31L * 1024 * 1024),
+            ("Al Ahly CAF final highlights.mp4", 27L * 1024 * 1024),
+            ("Brazil vs Argentina World Cup highlights.mp4", 39L * 1024 * 1024),
+            ("Champions League anthem reel.mp4", 7L * 1024 * 1024),
+            ("Training montage.mp4", 9L * 1024 * 1024)
         ];
         foreach (var sample in samples)
         {
@@ -303,18 +327,21 @@ internal static class CaptureProgram
         return settings;
     }
 
-    private static void WaitForDone(MainWindow window)
+    private static void WaitForIdle(MainWindow window)
     {
         var label = (TextBlock)window.FindName("ProgressLabel")!;
-        var deadline = DateTime.UtcNow.AddSeconds(30);
+        var deadline = DateTime.UtcNow.AddSeconds(45);
         while (DateTime.UtcNow < deadline)
         {
             Pump(window);
-            if (label.Text.StartsWith("Done.", StringComparison.Ordinal) ||
-                label.Text.StartsWith("Undo complete.", StringComparison.Ordinal) ||
-                label.Text.StartsWith("Failed.", StringComparison.Ordinal))
+            var busy = (bool)typeof(MainWindow).GetField("_busy", Private)!.GetValue(window)!;
+            if (!busy &&
+                (label.Text.StartsWith("Done.", StringComparison.Ordinal) ||
+                 label.Text.StartsWith("Undo complete.", StringComparison.Ordinal) ||
+                 label.Text.StartsWith("Failed.", StringComparison.Ordinal) ||
+                 label.Text.StartsWith("Cancelled.", StringComparison.Ordinal)))
                 return;
-            Thread.Sleep(100);
+            Thread.Sleep(50);
         }
         throw new TimeoutException("Timed out waiting for the batch to finish. Last status: " + label.Text);
     }
@@ -429,7 +456,7 @@ internal static class CaptureProgram
                 Arguments = "\"" + folder + "\"",
                 UseShellExecute = true
             });
-            Thread.Sleep(2000);
+            Thread.Sleep(800);
             // Explorer capture is optional. If it fails, the manual still has the app shots.
             var hwnd = FindExplorerWindow(folder);
             if (hwnd == IntPtr.Zero)

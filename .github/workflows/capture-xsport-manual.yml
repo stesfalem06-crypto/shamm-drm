@@ -36,8 +36,15 @@ jobs:
         run: |
           $exe = Get-ChildItem -Recurse manual-capture\XSportOrganizer.Capture\bin\Release -Filter XSportOrganizer.Capture.exe | Select-Object -First 1
           if (-not $exe) { throw "Capture exe not found" }
-          $p = Start-Process -FilePath $exe.FullName -Wait -PassThru
+          $p = Start-Process -FilePath $exe.FullName -PassThru
+          if (-not $p.WaitForExit(90000)) {
+            Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
+            throw "Capture harness timed out after 90 seconds"
+          }
           Get-ChildItem manual-capture\screenshots | Select-Object Name, Length | Format-Table -AutoSize
+          if (Test-Path manual-capture\screenshots\capture-log.txt) {
+            Get-Content manual-capture\screenshots\capture-log.txt
+          }
           if (-not (Test-Path manual-capture\screenshots\13-organize-done.png) -and -not (Test-Path manual-capture\screenshots\06-files-added.png)) {
             throw "Capture harness produced no usable screenshots. Exit $($p.ExitCode)"
           }
