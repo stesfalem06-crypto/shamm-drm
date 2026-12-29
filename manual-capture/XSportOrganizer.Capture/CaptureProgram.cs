@@ -31,31 +31,37 @@ internal static class CaptureProgram
             Console.WriteLine(line);
         }
 
-        try
+        var app = new App { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+        app.InitializeComponent();
+        app.Startup += (_, _) =>
         {
-            Run(root, outDir, Log);
-            Log("Capture complete");
-        }
-        catch (Exception ex)
-        {
-            Log("FAILED: " + ex);
-            Environment.ExitCode = 1;
-        }
+            try
+            {
+                SynchronizationContext.SetSynchronizationContext(
+                    new DispatcherSynchronizationContext(Dispatcher.CurrentDispatcher));
+                Run(app, root, outDir, Log);
+                Log("Capture complete");
+            }
+            catch (Exception ex)
+            {
+                Log("FAILED: " + ex);
+                Environment.ExitCode = 1;
+            }
+            finally
+            {
+                app.Shutdown();
+            }
+        };
+        app.Run();
     }
 
-    private static void Run(string root, string outDir, Action<string> log)
+    private static void Run(App app, string root, string outDir, Action<string> log)
     {
         var downloads = Path.Combine(root, "Downloads");
         var ready = Path.Combine(root, "Ready For Shops");
         Directory.CreateDirectory(downloads);
         Directory.CreateDirectory(ready);
         CreateSamples(downloads);
-
-        var app = new App
-        {
-            ShutdownMode = ShutdownMode.OnExplicitShutdown
-        };
-        app.InitializeComponent();
 
         var window = new MainWindow
         {
@@ -88,7 +94,9 @@ internal static class CaptureProgram
         {
             Owner = window,
             WindowStartupLocation = WindowStartupLocation.CenterOwner,
-            ShowInTaskbar = false
+            ShowInTaskbar = false,
+            Width = 460,
+            Height = 340
         };
         about.Show();
         Pump(about);
