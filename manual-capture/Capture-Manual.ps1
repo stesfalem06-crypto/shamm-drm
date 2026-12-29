@@ -288,18 +288,21 @@ function Handle-OpenFileDialog([string]$folder, [string[]]$files) {
     $hwnd = Get-Hwnd $dlg
     if ($hwnd -ne [IntPtr]::Zero) { [NativeWin]::SetForegroundWindow($hwnd) | Out-Null }
     Start-Sleep -Milliseconds 200
-    # File name box is the reliable way to jump to D:\Sport Videos\Downloads.
-    [System.Windows.Forms.SendKeys]::SendWait("%n")
-    Start-Sleep -Milliseconds 200
-    [System.Windows.Forms.Clipboard]::SetText($folder)
+
+    $quoted = ($files | ForEach-Object { '"' + (Join-Path $folder $_) + '"' }) -join ' '
+    $edit = $null
+    $edits = $dlg.FindAll([System.Windows.Automation.TreeScope]::Descendants,
+        (New-Object System.Windows.Automation.PropertyCondition(
+            [System.Windows.Automation.AutomationElement]::ControlTypeProperty,
+            [System.Windows.Automation.ControlType]::Edit)))
+    foreach ($e in $edits) {
+        if ($e.Current.Name -like "*File name*" -or $e.Current.Name -eq "") { $edit = $e }
+    }
+    if (-not $edit -and $edits.Count -gt 0) { $edit = $edits.Item($edits.Count - 1) }
+    if ($edit) { Click-Element $edit }
+    [System.Windows.Forms.Clipboard]::SetText($quoted)
     [System.Windows.Forms.SendKeys]::SendWait("^a")
     [System.Windows.Forms.SendKeys]::SendWait("^v")
-    [System.Windows.Forms.SendKeys]::SendWait("{ENTER}")
-    Start-Sleep -Seconds 1
-    try { $dlg = Find-WindowByName "Add sport videos" 5 } catch {}
-    $hwnd = Get-Hwnd $dlg
-    if ($hwnd -ne [IntPtr]::Zero) { [NativeWin]::SetForegroundWindow($hwnd) | Out-Null }
-    [System.Windows.Forms.SendKeys]::SendWait("^a")
     Start-Sleep -Milliseconds 300
     $open = Find-Descendant $dlg "Open"
     if ($open) { Click-Element $open } else { [System.Windows.Forms.SendKeys]::SendWait("{ENTER}") }
