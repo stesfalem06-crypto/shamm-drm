@@ -45,7 +45,13 @@ public partial class MainWindow : Window
 
     public MainWindow()
     {
-        InitializeComponent();
+        try { InitializeComponent(); }
+        catch (Exception ex)
+        {
+            StartupLog.Write(ex, "MainWindow XAML");
+            throw;
+        }
+        StartupLog.Write("MainWindow XAML loaded");
         Accounts.Init(_ledger);
         BackupService.LogRestoreIfAny(_ledger);
         BackupService.StartPeriodic();
