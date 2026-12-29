@@ -38,7 +38,15 @@ If no shop pack is present, X Player shows the bundled sample pack and labels it
     {"title": "Goal of the week", "file": "goal.mp4"}
   ],
   "news": [
-    {"title": "Headline", "body": "Short offline story.", "date": "2026-12-28"}
+    {
+      "title": "Headline",
+      "body": "Short offline story.",
+      "titleTi": "ኣርእስቲ ብትግርኛ",
+      "bodyTi": "ሓጺር ዛንታ ብትግርኛ።",
+      "date": "2026-12-28",
+      "league": "Premier League",
+      "image": "story.jpg"
+    }
   ],
   "stats": [
     {"player": "Name", "team": "Home FC", "goals": 9, "assists": 4, "appearances": 12, "rating": 7.4}
@@ -54,6 +62,26 @@ If no shop pack is present, X Player shows the bundled sample pack and labels it
 
 `file` is the video file name inside the highlights or reels folder.
 
-Put a `league` name on every fixture, highlight, reel, news card, stat, table row, and prediction. The Sport page shows an **All** chip plus one chip for each league present in the pack. Supported names include Premier League, Champions League, La Liga, Serie A, Bundesliga, Ligue 1, CAF, and International. Any other league name in the pack also gets a chip.
+Put a `league` name on every fixture, highlight, reel, news card, stat, and table row. The Sport page shows an **All** chip plus one chip for each league present in the pack. Supported names include Premier League, Champions League, La Liga, Serie A, Bundesliga, Ligue 1, CAF, and International. Any other league name in the pack also gets a chip. Keep these league names in English. X Player translates them on the phone.
 
-Prediction picks stay on the phone only. They are not written back to the shop pack.
+## Tigrinya news fields
+
+News cards may include optional Tigrinya text:
+
+- `titleTi` — Tigrinya headline
+- `bodyTi` — Tigrinya story body
+
+If a Tigrinya field is missing or blank, X Player shows the English `title` or `body`. Older packs without these fields still load.
+
+## News images
+
+`image` is optional. Put the file in:
+
+- `Android/media/com.shammapps.xama/sport/images/`
+- `Download/Xama/Sport/images/`
+
+If no photo is present, X Player draws club colours, crests, and any score found in the story. The page stays fully offline.
+
+## Predictions
+
+A `predictions` array is still accepted so older packs load. X Player 0.5.21 and later does not show predictions.

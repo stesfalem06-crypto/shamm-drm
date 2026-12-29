@@ -16,7 +16,15 @@ data class SportFixture(
 )
 
 data class SportClip(val title: String = "", val file: String = "", val league: String = "", val image: String = "")
-data class SportNews(val title: String = "", val body: String = "", val date: String = "", val league: String = "", val image: String = "")
+data class SportNews(
+    val title: String = "",
+    val body: String = "",
+    val date: String = "",
+    val league: String = "",
+    val image: String = "",
+    val titleTi: String = "",
+    val bodyTi: String = "",
+)
 data class SportStat(
     val player: String = "",
     val team: String = "",
@@ -61,7 +69,6 @@ object SportLeagues {
         pack.news.forEach { add(it.league) }
         pack.stats.forEach { add(it.league) }
         pack.table.forEach { add(it.league) }
-        pack.predictions.forEach { add(it.league) }
         if (found.isEmpty() && pack.league.isNotBlank()) add(pack.league)
         val ordered = known.filter { it in found } + found.filter { it !in known }
         return ordered
@@ -88,45 +95,90 @@ data class SportPack(
     val predictions: List<SportFixture> = emptyList(),
 )
 
+object SportSections {
+    const val FIXTURES = "Fixtures"
+    const val HIGHLIGHTS = "Highlights"
+    const val REELS = "Reels"
+    const val NEWS = "News"
+    const val STATS = "Stats"
+    const val TABLE = "Table"
+    val all = listOf(FIXTURES, HIGHLIGHTS, REELS, NEWS, STATS, TABLE)
+
+    fun normalize(section: String): String =
+        if (section in all) section else FIXTURES
+}
+
 object SportStore {
     private val gson = Gson()
+    @Volatile private var cached: SportPack? = null
+    @Volatile private var cachedKey: String = ""
 
     fun enabled(context: Context): Boolean =
         context.getSharedPreferences("xama_ui", Context.MODE_PRIVATE).getBoolean("sport_page", false)
 
     fun setEnabled(context: Context, on: Boolean) {
-        context.getSharedPreferences("xama_ui", Context.MODE_PRIVATE).edit().putBoolean("sport_page", on).apply()
+        val editor = context.getSharedPreferences("xama_ui", Context.MODE_PRIVATE).edit()
+        editor.putBoolean("sport_page", on)
+        editor.apply()
     }
 
-    fun packFiles(context: Context): List<File> = listOf(
-        File(XamaStorage.mediaDir(context), "sport/sport-pack.json"),
-        File(XamaStorage.publicDir(android.os.Environment.DIRECTORY_DOWNLOADS), "Xama/Sport/sport-pack.json"),
-    )
+    fun packFiles(context: Context): List<File> = try {
+        listOf(
+            File(XamaStorage.mediaDir(context), "sport/sport-pack.json"),
+            File(XamaStorage.publicDir(android.os.Environment.DIRECTORY_DOWNLOADS), "Xama/Sport/sport-pack.json"),
+        )
+    } catch (_: Exception) {
+        emptyList()
+    }
 
     fun load(context: Context): SportPack {
+        val key = packFiles(context).joinToString("|") { file ->
+            if (file.isFile) file.absolutePath + ":" + file.lastModified() + ":" + file.length() else file.absolutePath
+        }
+        cached?.let { if (cachedKey == key) return it }
         for (file in packFiles(context)) {
             val parsed = read(file)
-            if (parsed != null) return parsed.copy(sample = false)
+            if (parsed != null) {
+                val pack = parsed.copy(sample = false)
+                cached = pack
+                cachedKey = key
+                return pack
+            }
         }
-        return sample(context)
+        val pack = sample(context)
+        cached = pack
+        cachedKey = key
+        return pack
     }
 
-    fun highlightDirs(context: Context): List<File> = listOf(
-        File(XamaStorage.mediaDir(context), "sport/highlights"),
-        File(XamaStorage.publicDir(android.os.Environment.DIRECTORY_DOWNLOADS), "Xama/Sport/Highlights"),
-    )
+    fun highlightDirs(context: Context): List<File> = try {
+        listOf(
+            File(XamaStorage.mediaDir(context), "sport/highlights"),
+            File(XamaStorage.publicDir(android.os.Environment.DIRECTORY_DOWNLOADS), "Xama/Sport/Highlights"),
+        )
+    } catch (_: Exception) {
+        emptyList()
+    }
 
-    fun reelDirs(context: Context): List<File> = listOf(
-        File(XamaStorage.mediaDir(context), "sport/reels"),
-        File(XamaStorage.publicDir(android.os.Environment.DIRECTORY_DOWNLOADS), "Xama/Sport/Reels"),
-    )
+    fun reelDirs(context: Context): List<File> = try {
+        listOf(
+            File(XamaStorage.mediaDir(context), "sport/reels"),
+            File(XamaStorage.publicDir(android.os.Environment.DIRECTORY_DOWNLOADS), "Xama/Sport/Reels"),
+        )
+    } catch (_: Exception) {
+        emptyList()
+    }
 
     fun imageFile(context: Context, name: String): File? {
         if (name.isBlank()) return null
-        val dirs = listOf(
-            File(XamaStorage.mediaDir(context), "sport/images"),
-            File(XamaStorage.publicDir(android.os.Environment.DIRECTORY_DOWNLOADS), "Xama/Sport/images"),
-        )
+        val dirs = try {
+            listOf(
+                File(XamaStorage.mediaDir(context), "sport/images"),
+                File(XamaStorage.publicDir(android.os.Environment.DIRECTORY_DOWNLOADS), "Xama/Sport/images"),
+            )
+        } catch (_: Exception) {
+            emptyList()
+        }
         for (dir in dirs) {
             val file = File(dir, name)
             if (file.isFile) return file

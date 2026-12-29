@@ -590,12 +590,21 @@ class MainActivity : AppCompatActivity() {
         paint(R.id.navProfileIcon, R.id.navProfileLabel, tab == Tab.PROFILE)
         val sportOn = com.shammapps.xama.sport.SportStore.enabled(this)
         findViewById<View>(R.id.navSport).visibility = if (sportOn) View.VISIBLE else View.GONE
-        if (sportOn) paint(R.id.navSportIcon, R.id.navSportLabel, tab == Tab.SPORT)
+        if (sportOn) {
+            paint(R.id.navSportIcon, R.id.navSportLabel, tab == Tab.SPORT)
+            val ti = com.shammapps.xama.sport.SportLang.tigrinya(this)
+            findViewById<TextView>(R.id.navSportLabel).text = com.shammapps.xama.sport.SportLang.t(this, "sport")
+            com.shammapps.xama.sport.SportType.apply(findViewById(R.id.navSportLabel), ti, bold = true)
+        }
     }
 
     private fun bindSportToggle() {
         val on = com.shammapps.xama.sport.SportStore.enabled(this)
-        findViewById<TextView>(R.id.sportPageValue).text = if (on) "On" else "Off"
+        val ti = com.shammapps.xama.sport.SportLang.tigrinya(this)
+        findViewById<TextView>(R.id.sportPageLabel).text = com.shammapps.xama.sport.SportLang.t(this, "sport_page")
+        findViewById<TextView>(R.id.sportPageValue).text = com.shammapps.xama.sport.SportLang.t(this, if (on) "on" else "off")
+        com.shammapps.xama.sport.SportType.apply(findViewById(R.id.sportPageLabel), ti)
+        com.shammapps.xama.sport.SportType.apply(findViewById(R.id.sportPageValue), ti)
         findViewById<com.google.android.material.materialswitch.MaterialSwitch>(R.id.sportPageSwitch).isChecked = on
     }
 
@@ -604,7 +613,7 @@ class MainActivity : AppCompatActivity() {
         com.shammapps.xama.sport.SportStore.setEnabled(this, on)
         if (on) {
             tab = Tab.SPORT
-            sportSection = "Fixtures"
+            sportSection = com.shammapps.xama.sport.SportSections.FIXTURES
             sportLeague = "All"
         } else if (tab == Tab.SPORT) {
             tab = Tab.PROFILE
@@ -851,9 +860,11 @@ class MainActivity : AppCompatActivity() {
         val sportPanel = findViewById<View>(R.id.sportPanel)
         sportPanel.visibility = View.GONE
         if (tab == Tab.SPORT) {
-            header.text = "Sport"
+            header.text = com.shammapps.xama.sport.SportLang.t(this, "sport")
+            com.shammapps.xama.sport.SportType.apply(header, com.shammapps.xama.sport.SportLang.tigrinya(this), bold = true)
             sportPanel.visibility = View.VISIBLE
-            SportPanel.bind(this, findViewById(R.id.sportBody), sportSection, sportLeague) { next, league ->
+            sportSection = com.shammapps.xama.sport.SportSections.normalize(sportSection)
+            SportPanel.bind(this, findViewById(R.id.sportPanel), sportSection, sportLeague) { next, league ->
                 sportSection = next
                 sportLeague = league
                 render()
@@ -1013,11 +1024,12 @@ class MainActivity : AppCompatActivity() {
                 }
             }
             Tab.SPORT -> {
-                header.text = "Sport"
+                header.text = com.shammapps.xama.sport.SportLang.t(this, "sport")
             }
             Tab.PROFILE -> {
                 header.text = "Me"
                 profile.visibility = View.VISIBLE
+                bindSportToggle()
                 findViewById<TextView>(R.id.statTotal).text = videos.size.toString()
                 findViewById<TextView>(R.id.statMusic).text = audio.size.toString()
                 findViewById<TextView>(R.id.statProtected).text = (videos.count { it.isEncrypted } + docs.size).toString()

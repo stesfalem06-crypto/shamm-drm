@@ -142,18 +142,12 @@
             android:paddingBottom="12dp"
             android:scrollbars="vertical"/>
 
-        <ScrollView
+        <LinearLayout
             android:id="@+id/sportPanel"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
-            android:visibility="gone">
-            <LinearLayout
-                android:id="@+id/sportBody"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="vertical"
-                android:padding="12dp"/>
-        </ScrollView>
+            android:orientation="vertical"
+            android:visibility="gone"/>
 
         <include
             android:id="@+id/profilePanel"
