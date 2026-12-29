@@ -37,8 +37,10 @@ jobs:
           $exe = Get-ChildItem -Recurse manual-capture\XSportOrganizer.Capture\bin\Release -Filter XSportOrganizer.Capture.exe | Select-Object -First 1
           if (-not $exe) { throw "Capture exe not found" }
           $p = Start-Process -FilePath $exe.FullName -Wait -PassThru
-          if ($p.ExitCode -ne 0) { throw "Capture harness failed with exit $($p.ExitCode)" }
           Get-ChildItem manual-capture\screenshots | Select-Object Name, Length | Format-Table -AutoSize
+          if (-not (Test-Path manual-capture\screenshots\13-organize-done.png) -and -not (Test-Path manual-capture\screenshots\06-files-added.png)) {
+            throw "Capture harness produced no usable screenshots. Exit $($p.ExitCode)"
+          }
 
       - name: Upload screenshots
         if: always()

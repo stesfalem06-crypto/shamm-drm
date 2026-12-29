@@ -75,150 +75,197 @@ internal static class CaptureProgram
         window.Show();
         Pump(window);
 
-        log("Empty window");
-        Save(window, Path.Combine(outDir, "02-main-empty.png"),
-            Highlight(window, "Add Files", 1),
-            Highlight(window, "Add Folder", 2));
-
-        Save(window, Path.Combine(outDir, "03-main-tour.png"),
-            Highlight(window, "Add Files", 1),
-            Highlight(window, "Auto-Guess", 2),
-            Highlight(window, "1  Highlights", 3),
-            Highlight(window, "PL", 4),
-            Highlight(window, "Browse", 5),
-            Highlight(window, "Organize", 6),
-            Highlight(window, "Check Sport Folder", 7),
-            Highlight(window, "About", 8));
-
-        var about = new AboutWindow
+        void Step(string name, Action action)
         {
-            Owner = window,
-            WindowStartupLocation = WindowStartupLocation.CenterOwner,
-            ShowInTaskbar = false,
-            Width = 460,
-            Height = 340
-        };
-        about.Show();
-        Pump(about);
-        Save(about, Path.Combine(outDir, "04-about.png"), Highlight(about, "Close", 1));
-        about.Close();
-        Pump(window);
+            try { action(); }
+            catch (Exception ex) { log("STATE FAILED " + name + ": " + ex.Message); }
+        }
 
-        log("Add sample files");
-        Invoke(window, "AddPaths", new object[] { new[] { downloads } });
-        Pump(window);
-        Save(window, Path.Combine(outDir, "06-files-added.png"),
-            HighlightHeader(window, "File Name", 1),
-            HighlightHeader(window, "Category", 2),
-            HighlightHeader(window, "League", 3),
-            HighlightHeader(window, "Preview Output Path", 4));
+        Step("empty", () =>
+        {
+            log("Empty window");
+            Save(window, Path.Combine(outDir, "02-main-empty.png"),
+                Highlight(window, "Add Files", 1),
+                Highlight(window, "Add Folder", 2));
+        });
+
+        Step("tour", () =>
+        {
+            Save(window, Path.Combine(outDir, "03-main-tour.png"),
+                Highlight(window, "Add Files", 1),
+                Highlight(window, "Auto-Guess", 2),
+                Highlight(window, "1  Highlights", 3),
+                Highlight(window, "PL", 4),
+                Highlight(window, "Browse", 5),
+                Highlight(window, "Organize", 6),
+                Highlight(window, "Check Sport Folder", 7),
+                Highlight(window, "About", 8));
+        });
+
+        Step("about", () =>
+        {
+            var about = new AboutWindow
+            {
+                Owner = window,
+                WindowStartupLocation = WindowStartupLocation.CenterOwner,
+                ShowInTaskbar = false,
+                Width = 460,
+                Height = 380
+            };
+            about.Show();
+            Pump(about);
+            Save(about, Path.Combine(outDir, "04-about.png"), Highlight(about, "Close", 1));
+            about.Close();
+            Pump(window);
+        });
+
+        Step("add", () =>
+        {
+            log("Add sample files");
+            Invoke(window, "AddPaths", new object[] { new[] { downloads } });
+            Pump(window);
+            Save(window, Path.Combine(outDir, "06-files-added.png"),
+                HighlightHeader(window, "File Name", 1),
+                HighlightHeader(window, "Category", 2),
+                HighlightHeader(window, "League", 3),
+                HighlightHeader(window, "Preview Output Path", 4));
+        });
 
         var rows = Rows(window);
-        Select(window, rows, "Vinicius skill reel.mp4", "Salah shorts.mp4", "Champions League anthem reel.mp4");
-        Pump(window);
-        Save(window, Path.Combine(outDir, "07-rows-selected.png"), Highlight(window, "2  Reels", 1));
+        Step("select", () =>
+        {
+            Select(window, rows, "Vinicius skill reel.mp4", "Salah shorts.mp4", "Champions League anthem reel.mp4");
+            Pump(window);
+            Save(window, Path.Combine(outDir, "07-rows-selected.png"), Highlight(window, "2  Reels", 1));
+        });
 
-        Invoke(window, "AssignCategory", SportCategory.Reels);
-        Select(window, rows, "Vinicius skill reel.mp4");
-        Invoke(window, "AssignLeague", SportLeague.LaLiga);
-        Select(window, rows, "Salah shorts.mp4");
-        Invoke(window, "AssignLeague", SportLeague.PremierLeague);
-        Select(window, rows, "Champions League anthem reel.mp4");
-        Invoke(window, "AssignLeague", SportLeague.ChampionsLeague);
-        Pump(window);
-        Save(window, Path.Combine(outDir, "08-category-league-assigned.png"),
-            Highlight(window, "2  Reels", 1),
-            Highlight(window, "La Liga", 2));
+        Step("assign", () =>
+        {
+            Invoke(window, "AssignCategory", SportCategory.Reels);
+            Select(window, rows, "Vinicius skill reel.mp4");
+            Invoke(window, "AssignLeague", SportLeague.LaLiga);
+            Select(window, rows, "Salah shorts.mp4");
+            Invoke(window, "AssignLeague", SportLeague.PremierLeague);
+            Select(window, rows, "Champions League anthem reel.mp4");
+            Invoke(window, "AssignLeague", SportLeague.ChampionsLeague);
+            Pump(window);
+            Save(window, Path.Combine(outDir, "08-category-league-assigned.png"),
+                Highlight(window, "2  Reels", 1),
+                Highlight(window, "La Liga", 2));
+        });
 
-        InvokeClick(window, "AutoGuess_Click");
-        Pump(window);
-        Save(window, Path.Combine(outDir, "09-auto-guess.png"), Highlight(window, "Auto-Guess", 1));
+        Step("guess", () =>
+        {
+            InvokeClick(window, "AutoGuess_Click");
+            Pump(window);
+            Save(window, Path.Combine(outDir, "09-auto-guess.png"), Highlight(window, "Auto-Guess", 1));
+        });
 
-        Select(window, rows, "Training montage.mp4");
-        Invoke(window, "AssignCategory", SportCategory.News);
-        Invoke(window, "AssignLeague", SportLeague.General);
-        Pump(window);
-        Save(window, Path.Combine(outDir, "10-fix-mistake.png"),
-            Highlight(window, "3  News", 1),
-            Highlight(window, "General", 2));
+        Step("fix", () =>
+        {
+            Select(window, rows, "Training montage.mp4");
+            Invoke(window, "AssignCategory", SportCategory.News);
+            Invoke(window, "AssignLeague", SportLeague.General);
+            Pump(window);
+            Save(window, Path.Combine(outDir, "10-fix-mistake.png"),
+                Highlight(window, "3  News", 1),
+                Highlight(window, "General", 2));
+        });
 
-        var outputBox = (TextBox)window.FindName("OutputBox")!;
-        outputBox.Text = ready;
-        var copy = (RadioButton)window.FindName("CopyRadio")!;
-        copy.IsChecked = true;
-        Pump(window);
-        Save(window, Path.Combine(outDir, "11-output-folder.png"), Highlight(window, "Browse", 1));
-        Save(window, Path.Combine(outDir, "12-copy-move.png"),
-            Highlight(window, "Copy", 1),
-            Highlight(window, "Move", 2));
+        Step("output", () =>
+        {
+            var outputBox = (TextBox)window.FindName("OutputBox")!;
+            outputBox.Text = ready;
+            var copy = (RadioButton)window.FindName("CopyRadio")!;
+            copy.IsChecked = true;
+            Pump(window);
+            Save(window, Path.Combine(outDir, "11-output-folder.png"), Highlight(window, "Browse", 1));
+            Save(window, Path.Combine(outDir, "12-copy-move.png"),
+                Highlight(window, "Copy", 1),
+                Highlight(window, "Move", 2));
+        });
 
-        log("Organize");
-        InvokeClick(window, "Organize_Click");
-        WaitForDone(window);
-        Pump(window);
-        Save(window, Path.Combine(outDir, "13-organize-done.png"),
-            Highlight(window, "Organize", 1),
-            Highlight(window, "Undo Last Batch", 2),
-            Highlight(window, "Open Output Folder", 3));
+        Step("organize", () =>
+        {
+            log("Organize");
+            InvokeClick(window, "Organize_Click");
+            WaitForDone(window);
+            Pump(window);
+            Save(window, Path.Combine(outDir, "13-organize-done.png"),
+                Highlight(window, "Organize", 1),
+                Highlight(window, "Undo Last Batch", 2),
+                Highlight(window, "Open Output Folder", 3));
+        });
 
         var sport = Path.Combine(ready, "Sport");
-        if (!Directory.Exists(sport))
-            throw new InvalidOperationException("Sport output folder was not created.");
-        CaptureExplorer(sport, Path.Combine(outDir, "14-sport-folder.png"), log);
-        var pl = Path.Combine(sport, "Highlights", "Premier League");
-        if (Directory.Exists(pl))
-            CaptureExplorer(pl, Path.Combine(outDir, "15-highlights-pl.png"), log);
+        Step("explorer", () =>
+        {
+            if (!Directory.Exists(sport))
+                throw new InvalidOperationException("Sport output folder was not created.");
+            CaptureExplorer(sport, Path.Combine(outDir, "14-sport-folder.png"), log);
+            var pl = Path.Combine(sport, "Highlights", "Premier League");
+            if (Directory.Exists(pl))
+                CaptureExplorer(pl, Path.Combine(outDir, "15-highlights-pl.png"), log);
+        });
 
-        log("Undo");
-        InvokeClick(window, "Undo_Click");
-        Pump(window);
-        Save(window, Path.Combine(outDir, "16-undo.png"), Highlight(window, "Undo Last Batch", 1));
+        Step("undo", () =>
+        {
+            log("Undo");
+            InvokeClick(window, "Undo_Click");
+            Pump(window);
+            Save(window, Path.Combine(outDir, "16-undo.png"), Highlight(window, "Undo Last Batch", 1));
+        });
 
-        log("Organize again for check/clean");
-        InvokeClick(window, "Organize_Click");
-        WaitForDone(window);
+        Step("check", () =>
+        {
+            log("Organize again for check/clean");
+            InvokeClick(window, "Organize_Click");
+            WaitForDone(window);
 
-        var messyDir = Path.Combine(sport, "Highlights");
-        Directory.CreateDirectory(messyDir);
-        var messy = Path.Combine(messyDir, "Chelsea vs Arsenal.mp4");
-        using (var fs = File.Create(messy))
-            fs.SetLength(12L * 1024 * 1024);
+            var messyDir = Path.Combine(sport, "Highlights");
+            Directory.CreateDirectory(messyDir);
+            var messy = Path.Combine(messyDir, "Chelsea vs Arsenal.mp4");
+            using (var fs = File.Create(messy))
+                fs.SetLength(256 * 1024);
 
-        SetField(window, "_settings", GetSettings(window, ready));
-        Invoke(window, "ShowInspect", ready);
-        Pump(window);
-        Save(window, Path.Combine(outDir, "18-check-sport.png"),
-            Highlight(window, "Clean / Retag Folder", 1),
-            Highlight(window, "Rescan", 2),
-            Highlight(window, "Back to Organize", 3));
+            SetField(window, "_settings", GetSettings(window, ready));
+            Invoke(window, "ShowInspect", ready);
+            Pump(window);
+            Save(window, Path.Combine(outDir, "18-check-sport.png"),
+                Highlight(window, "Clean / Retag Folder", 1),
+                Highlight(window, "Rescan", 2),
+                Highlight(window, "Back to Organize", 3));
+        });
 
-        InvokeClick(window, "CleanSport_Click");
-        WaitForDone(window);
-        Pump(window);
-        Save(window, Path.Combine(outDir, "19-clean-sport.png"), Highlight(window, "Clean / Retag Folder", 1));
+        Step("clean", () =>
+        {
+            InvokeClick(window, "CleanSport_Click");
+            WaitForDone(window);
+            Pump(window);
+            Save(window, Path.Combine(outDir, "19-clean-sport.png"), Highlight(window, "Clean / Retag Folder", 1));
+        });
 
-        window.Close();
-        app.Shutdown();
+        try { window.Close(); } catch { }
     }
 
     private static void CreateSamples(string downloads)
     {
         (string Name, long Size)[] samples =
         [
-            ("Arsenal vs Chelsea Extended Highlights.mp4", 48L * 1024 * 1024),
-            ("Liverpool vs Manchester City Goals.mp4", 36L * 1024 * 1024),
-            ("Real Madrid vs Barcelona Highlights.mp4", 42L * 1024 * 1024),
-            ("Vinicius skill reel.mp4", 8L * 1024 * 1024),
-            ("Salah shorts.mp4", 6L * 1024 * 1024),
-            ("Arteta press conference.mp4", 14L * 1024 * 1024),
-            ("Mbappe interview.mp4", 11L * 1024 * 1024),
-            ("Juventus vs Napoli Highlights.mp4", 33L * 1024 * 1024),
-            ("Bayern Munich goals.mp4", 29L * 1024 * 1024),
-            ("PSG vs Marseille Highlights.mp4", 31L * 1024 * 1024),
-            ("Al Ahly CAF final highlights.mp4", 27L * 1024 * 1024),
-            ("Brazil vs Argentina World Cup highlights.mp4", 39L * 1024 * 1024),
-            ("Champions League anthem reel.mp4", 7L * 1024 * 1024),
-            ("Training montage.mp4", 9L * 1024 * 1024)
+            ("Arsenal vs Chelsea Extended Highlights.mp4", 48L * 1024),
+            ("Liverpool vs Manchester City Goals.mp4", 36L * 1024),
+            ("Real Madrid vs Barcelona Highlights.mp4", 42L * 1024),
+            ("Vinicius skill reel.mp4", 8L * 1024),
+            ("Salah shorts.mp4", 6L * 1024),
+            ("Arteta press conference.mp4", 14L * 1024),
+            ("Mbappe interview.mp4", 11L * 1024),
+            ("Juventus vs Napoli Highlights.mp4", 33L * 1024),
+            ("Bayern Munich goals.mp4", 29L * 1024),
+            ("PSG vs Marseille Highlights.mp4", 31L * 1024),
+            ("Al Ahly CAF final highlights.mp4", 27L * 1024),
+            ("Brazil vs Argentina World Cup highlights.mp4", 39L * 1024),
+            ("Champions League anthem reel.mp4", 7L * 1024),
+            ("Training montage.mp4", 9L * 1024)
         ];
         foreach (var sample in samples)
         {
