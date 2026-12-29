@@ -58,7 +58,9 @@ function Get-TopWindows {
     $cond = New-Object System.Windows.Automation.PropertyCondition(
         [System.Windows.Automation.AutomationElement]::ControlTypeProperty,
         [System.Windows.Automation.ControlType]::Window)
-    return (Get-Desktop).FindAll([System.Windows.Automation.TreeScope]::Children, $cond)
+    $top = @((Get-Desktop).FindAll([System.Windows.Automation.TreeScope]::Children, $cond))
+    $nested = @((Get-Desktop).FindAll([System.Windows.Automation.TreeScope]::Descendants, $cond))
+    return @($top + $nested)
 }
 
 function Dump-Windows {
@@ -72,6 +74,10 @@ function Find-WindowByName([string]$name, [int]$seconds = 20) {
     try {
         Wait-Until {
             $script:found = $null
+            $cond = New-Object System.Windows.Automation.PropertyCondition(
+                [System.Windows.Automation.AutomationElement]::NameProperty, $name)
+            $exact = (Get-Desktop).FindFirst([System.Windows.Automation.TreeScope]::Descendants, $cond)
+            if ($exact) { $script:found = $exact; return $true }
             foreach ($w in Get-TopWindows) {
                 $n = $w.Current.Name
                 if ($n -eq $name -or $n -like "*$name*") {
@@ -114,14 +120,21 @@ function Click-Element($el) {
     if ($null -eq $el) { throw "Cannot click a missing element" }
     $hwnd = [IntPtr]::Zero
     try { $hwnd = [IntPtr]$el.Current.NativeWindowHandle } catch {}
-    $rect = $el.Current.BoundingRectangle
-    $x = [int]($rect.X + $rect.Width / 2)
-    $y = [int]($rect.Y + $rect.Height / 2)
+    try {
+        $pt = $el.GetClickablePoint()
+        $x = [int]$pt.X
+        $y = [int]$pt.Y
+    } catch {
+        $rect = $el.Current.BoundingRectangle
+        $x = [int]($rect.X + $rect.Width / 2)
+        $y = [int]($rect.Y + $rect.Height / 2)
+    }
+    Log ("Click at $x,$y on '" + $el.Current.Name + "'")
     [NativeWin]::SetCursorPos($x, $y) | Out-Null
     Start-Sleep -Milliseconds 80
     [NativeWin]::mouse_event([NativeWin]::MOUSEEVENTF_LEFTDOWN, 0, 0, 0, 0)
     [NativeWin]::mouse_event([NativeWin]::MOUSEEVENTF_LEFTUP, 0, 0, 0, 0)
-    Start-Sleep -Milliseconds 250
+    Start-Sleep -Milliseconds 400
 }
 
 function Invoke-Element($el) {
@@ -145,18 +158,8 @@ function Capture-Window($el, [string]$path, $highlights) {
     $h = [Math]::Max(1, $rect.Bottom - $rect.Top)
     $bmp = New-Object System.Drawing.Bitmap $w, $h
     $g = [System.Drawing.Graphics]::FromImage($bmp)
-    $hdc = $g.GetHdc()
-    $printed = [NativeWin]::PrintWindow($hwnd, $hdc, 2)
-    $g.ReleaseHdc($hdc)
-    if (-not $printed) {
-        $g.CopyFromScreen($rect.Left, $rect.Top, 0, 0, (New-Object System.Drawing.Size $w, $h))
-    } else {
-        # Detect a mostly-black PrintWindow result and fall back to screen copy.
-        $sample = $bmp.GetPixel([int]($w/2), [int]($h/2))
-        if ($sample.R -lt 3 -and $sample.G -lt 3 -and $sample.B -lt 3) {
-            $g.CopyFromScreen($rect.Left, $rect.Top, 0, 0, (New-Object System.Drawing.Size $w, $h))
-        }
-    }
+    # Screen copy is more reliable than PrintWindow on this runner.
+    $g.CopyFromScreen([Math]::Max(0, $rect.Left), [Math]::Max(0, $rect.Top), 0, 0, (New-Object System.Drawing.Size $w, $h))
     if ($highlights) {
         $pen = New-Object System.Drawing.Pen ([System.Drawing.Color]::FromArgb(255, 255, 107, 44), 4)
         $brush = New-Object System.Drawing.SolidBrush ([System.Drawing.Color]::FromArgb(255, 255, 107, 44))
@@ -399,7 +402,11 @@ if ($proc.HasExited) {
 Log "App process started. PID $($proc.Id)"
 $main = Find-WindowByName "X Sport Organizer" 25
 $hwnd = Get-Hwnd $main
-[NativeWin]::ShowWindow($hwnd, [NativeWin]::SW_MAXIMIZE) | Out-Null
+[NativeWin]::ShowWindow($hwnd, [NativeWin]::SW_RESTORE) | Out-Null
+$screen = [System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea
+$winW = [Math]::Min(1240, $screen.Width - 8)
+$winH = [Math]::Min(760, $screen.Height - 8)
+[NativeWin]::MoveWindow($hwnd, 4, 4, $winW, $winH, $true) | Out-Null
 Start-Sleep -Milliseconds 600
 $main = Find-WindowByName "X Sport Organizer" 10
 
