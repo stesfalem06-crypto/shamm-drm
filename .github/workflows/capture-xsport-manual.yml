@@ -39,7 +39,7 @@ jobs:
           CAPTURE_ROOT: D:\Sport Videos
           CAPTURE_OUT: ${{ github.workspace }}\manual-capture\screenshots
         run: |
-          powershell -NoProfile -ExecutionPolicy Bypass -File manual-capture\Capture-Manual.ps1
+          pwsh -NoProfile -STA -ExecutionPolicy Bypass -File manual-capture\Capture-Manual.ps1
 
       - name: Upload screenshots
         if: always()

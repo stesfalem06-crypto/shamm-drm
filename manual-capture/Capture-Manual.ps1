@@ -110,25 +110,23 @@ function Find-AllDescendants($root, [string]$name) {
     return $root.FindAll([System.Windows.Automation.TreeScope]::Descendants, $cond)
 }
 
-function Invoke-Element($el) {
+function Click-Element($el) {
     if ($null -eq $el) { throw "Cannot click a missing element" }
-    try {
-        $inv = $el.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern)
-        $inv.Invoke()
-        Start-Sleep -Milliseconds 300
-        return
-    } catch {}
-    try {
-        $sel = $el.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern)
-        $sel.Select()
-        return
-    } catch {}
+    $hwnd = [IntPtr]::Zero
+    try { $hwnd = [IntPtr]$el.Current.NativeWindowHandle } catch {}
     $rect = $el.Current.BoundingRectangle
     $x = [int]($rect.X + $rect.Width / 2)
     $y = [int]($rect.Y + $rect.Height / 2)
     [NativeWin]::SetCursorPos($x, $y) | Out-Null
+    Start-Sleep -Milliseconds 80
     [NativeWin]::mouse_event([NativeWin]::MOUSEEVENTF_LEFTDOWN, 0, 0, 0, 0)
     [NativeWin]::mouse_event([NativeWin]::MOUSEEVENTF_LEFTUP, 0, 0, 0, 0)
+    Start-Sleep -Milliseconds 250
+}
+
+function Invoke-Element($el) {
+    # Mouse click first. InvokePattern blocks when the button opens a modal dialog.
+    Click-Element $el
 }
 
 function Get-Hwnd($el) {
@@ -417,7 +415,7 @@ Capture-Window $main (Join-Path $OutDir "03-main-tour.png") @(
     @{ Element = (Find-Descendant $main "Auto-Guess"); Number = 2 },
     @{ Element = (Find-Descendant $main "1  Highlights"); Number = 3 },
     @{ Element = (Find-Descendant $main "PL"); Number = 4 },
-    @{ Element = (Find-Descendant $main "Browse…"); Number = 5 },
+    @{ Element = (Find-Descendant $main "Browse"); Number = 5 },
     @{ Element = (Find-Descendant $main "Organize"); Number = 6 },
     @{ Element = (Find-Descendant $main "Check Sport Folder"); Number = 7 },
     @{ Element = (Find-Descendant $main "About"); Number = 8 }
@@ -508,7 +506,7 @@ Log "Output folder"
 Set-OutputPath $main $ready
 Start-Sleep -Milliseconds 300
 Capture-Window $main (Join-Path $OutDir "11-output-folder.png") @(
-    @{ Element = (Find-Descendant $main "Browse…"); Number = 1 }
+    @{ Element = (Find-Descendant $main "Browse"); Number = 1 }
 )
 
 Log "Copy vs Move"
