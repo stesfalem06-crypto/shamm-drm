@@ -26,6 +26,10 @@ public static class NativeWin {
 
 $Root = $env:CAPTURE_ROOT
 if (-not $Root) { $Root = "D:\Sport Videos" }
+if (-not (Test-Path "D:\")) {
+    New-Item -ItemType Directory -Force -Path "C:\SportDisk" | Out-Null
+    cmd /c "subst D: C:\SportDisk"
+}
 $OutDir = $env:CAPTURE_OUT
 if (-not $OutDir) { $OutDir = Join-Path $PSScriptRoot "screenshots" }
 $Exe = $env:CAPTURE_EXE
@@ -354,10 +358,11 @@ Capture-Explorer $appDir "01-unzipped-folder.png"
 
 Log "Starting $Exe"
 $proc = Start-Process -FilePath $Exe -PassThru
-Start-Sleep -Seconds 3
+Start-Sleep -Seconds 4
 if ($proc.HasExited) {
     throw "X Sport Organizer failed to open. Exit code $($proc.ExitCode)"
 }
+Log "App process started. PID $($proc.Id)"
 $main = Find-WindowByName "X Sport Organizer" 25
 $hwnd = Get-Hwnd $main
 [NativeWin]::MoveWindow($hwnd, 20, 20, 1240, 760, $true) | Out-Null
