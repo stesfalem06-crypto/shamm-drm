@@ -67,6 +67,9 @@ class SportPackTest {
         assertEquals(11, pack.news.size)
         assertEquals(10, pack.predictions.size)
         assertTrue(pack.news.all { it.titleTi.isNotBlank() && it.bodyTi.isNotBlank() })
+        assertTrue(pack.news.none { it.titleTi.contains("ንጋግ") || it.bodyTi.contains("ንጋግ") })
+        assertTrue(pack.news[0].bodyTi.contains("1-1"))
+        assertTrue(pack.news[1].titleTi.contains("4 ነጥቢ"))
         assertTrue(pack.news.all { it.title.isNotBlank() && it.body.isNotBlank() })
         assertEquals(
             listOf("Premier League", "Champions League", "La Liga", "Serie A", "Bundesliga", "Ligue 1", "CAF"),

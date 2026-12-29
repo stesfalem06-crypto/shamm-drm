@@ -45,27 +45,13 @@
             android:paddingTop="20dp"
             android:paddingBottom="32dp">
 
-            <FrameLayout
-                android:layout_width="108dp"
-                android:layout_height="108dp">
-                <View
-                    android:layout_width="match_parent"
-                    android:layout_height="match_parent"
-                    android:background="@drawable/icon_circle_soft"/>
-                <FrameLayout
-                    android:layout_width="84dp"
-                    android:layout_height="84dp"
-                    android:layout_gravity="center"
-                    android:elevation="6dp"
-                    android:background="@drawable/avatar_circle">
-                    <ImageView
-                        android:layout_width="72dp"
-                        android:layout_height="72dp"
-                        android:layout_gravity="center"
-                        android:src="@drawable/x_player_logo"
-                        android:importantForAccessibility="no"/>
-                </FrameLayout>
-            </FrameLayout>
+            <ImageView
+                android:id="@+id/aboutLogo"
+                android:layout_width="96dp"
+                android:layout_height="96dp"
+                android:scaleType="fitCenter"
+                android:src="@drawable/x_player_logo"
+                android:importantForAccessibility="no"/>
 
             <TextView
                 style="@style/Text.Display"

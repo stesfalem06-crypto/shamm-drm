@@ -23,8 +23,10 @@ class SportLangTest {
     @Test
     fun datesAndWeekdaysTranslateInTigrinya() {
         assertEquals("ቀዳም 26 ታሕሳስ 15:30", SportLang.kickoff(true, "Sat 26 Dec 15:30"))
-        assertEquals("Sat 26 Dec 15:30", SportLang.kickoff(false, "Sat 26 Dec 15:30"))
+        assertEquals("Sat 26 Dec · 15:30", SportLang.kickoff(false, "Sat 26 Dec 15:30"))
         assertEquals("28 ታሕሳስ 2026", SportLang.newsDate(true, "2026-12-28"))
+        assertEquals("28 Dec 2026", SportLang.newsDate(false, "2026-12-28"))
+        assertEquals("15:30", SportLang.kickoffTime("Sat 26 Dec 15:30"))
         assertEquals("ሰኑይ 21 ታሕሳስ 23:00", SportLang.kickoff(true, "Mon 21 Dec 23:00"))
     }
 

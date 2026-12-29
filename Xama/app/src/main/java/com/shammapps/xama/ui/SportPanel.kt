@@ -13,6 +13,7 @@ import android.util.LruCache
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
+import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
@@ -46,12 +47,14 @@ import java.util.concurrent.Executors
 
 /** Offline Sport hub with Tigrinya / English, recycled rows, and graphical news. */
 object SportPanel {
+    const val SEARCH_TAG = "sport_search"
     var query: String = ""
     private val io = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
     private val photoCache = LruCache<String, android.graphics.Bitmap>(16)
     @Volatile private var scanned: List<com.shammapps.xama.sport.SportVideo> = emptyList()
     @Volatile private var scanAt = 0L
+    private var liveHost: Host? = null
 
     fun bind(
         context: Context,
@@ -62,13 +65,18 @@ object SportPanel {
     ) {
         val host = ensureHost(context, panel)
         val state = host.tag as Host
+        liveHost = state
         state.section = SportSections.normalize(section)
         state.league = league
         state.onChange = onChange
         paintChrome(context, state)
         renderList(context, state)
         maybeScan(context, state)
+        restoreSearch(state)
     }
+
+    fun searchField(panel: ViewGroup): EditText? =
+        panel.findViewWithTag(SEARCH_TAG)
 
     private class Host(
         val chrome: LinearLayout,
@@ -79,6 +87,9 @@ object SportPanel {
         var onChange: (String, String) -> Unit,
         var search: EditText? = null,
         var pack: SportPack? = null,
+        var chromeLang: String = "",
+        var searchWanted: Boolean = false,
+        var searchSel: Int = 0,
     )
 
     private fun ensureHost(context: Context, panel: ViewGroup): ViewGroup {
@@ -93,6 +104,9 @@ object SportPanel {
             layoutManager = LinearLayoutManager(context)
             setHasFixedSize(true)
             itemAnimator = null
+            isFocusable = false
+            isFocusableInTouchMode = false
+            descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
             setPadding(dp(context, 12), 0, dp(context, 12), dp(context, 16))
             clipToPadding = false
         }
@@ -106,29 +120,38 @@ object SportPanel {
 
     private fun paintChrome(context: Context, state: Host) {
         val ti = SportLang.tigrinya(context)
+        val lang = if (ti) SportLang.TI else SportLang.EN
         val pack = SportStore.load(context)
         state.pack = pack
         val leagues = listOf("All") + SportLeagues.present(pack)
         val selected = if (state.league == "All" || state.league in leagues) state.league else "All"
         state.league = selected
-        state.chrome.removeAllViews()
+        rememberSearch(state)
 
+        val existing = state.search
+        if (existing != null && existing.parent != null && state.chromeLang == lang && state.chrome.childCount > 0) {
+            existing.hint = SportLang.t(context, "search")
+            return
+        }
+
+        state.chrome.removeAllViews()
         val top = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        val search = EditText(context).apply {
+        val search = existing ?: EditText(context).apply {
+            tag = SEARCH_TAG
             setText(query)
-            hint = SportLang.t(context, "search")
             setHintTextColor(color(context, R.color.sport_muted))
             setTextColor(color(context, R.color.sport_text))
             background = cardBg(context)
-            setPadding(dp(context, 14), dp(context, 12), dp(context, 14), dp(context, 12))
-            minHeight = dp(context, 48)
+            setPadding(dp(context, 14), dp(context, 10), dp(context, 14), dp(context, 10))
+            minHeight = dp(context, 44)
             isSingleLine = true
             maxLines = 1
+            isFocusable = true
+            isFocusableInTouchMode = true
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-            SportType.apply(this, ti)
             addTextChangedListener(object : TextWatcher {
                 override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
                 override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
@@ -136,21 +159,48 @@ object SportPanel {
                     val next = s?.toString().orEmpty()
                     if (next == query) return
                     query = next
+                    state.searchWanted = true
+                    state.searchSel = state.search?.selectionStart?.coerceAtLeast(0) ?: next.length
                     renderList(context, state)
+                    restoreSearch(state)
                 }
             })
+            setOnFocusChangeListener { _, hasFocus ->
+                if (hasFocus) state.searchWanted = true
+            }
         }
+        if (search.parent != null) (search.parent as ViewGroup).removeView(search)
+        search.hint = SportLang.t(context, "search")
+        SportType.apply(search, ti)
         state.search = search
+        state.chromeLang = lang
         top.addView(search)
         top.addView(langSwitch(context, state, ti))
         state.chrome.addView(top)
-        state.chrome.addView(text(context, if (pack.sample) SportLang.t(context, "sample_pack") else SportLang.t(context, "offline_pack"), 12f, false, R.color.sport_muted, ti))
-        state.chrome.addView(leagueBar(context, leagues, selected, ti) { picked ->
-            state.onChange(state.section, picked)
-        })
-        state.chrome.addView(sectionGrid(context, state.section, ti) { picked ->
-            state.onChange(picked, state.league)
-        })
+        state.chrome.setPadding(dp(context, 12), dp(context, 6), dp(context, 12), dp(context, 2))
+    }
+
+    private fun rememberSearch(state: Host) {
+        val search = state.search ?: return
+        if (search.hasFocus()) {
+            state.searchWanted = true
+            state.searchSel = search.selectionStart.coerceAtLeast(0)
+        }
+    }
+
+    private fun restoreSearch(state: Host) {
+        val search = state.search ?: return
+        if (!state.searchWanted) return
+        fun applyFocus() {
+            if (!search.hasFocus()) search.requestFocus()
+            val end = search.text?.length ?: 0
+            val sel = state.searchSel.coerceIn(0, end)
+            if (search.selectionStart != sel) search.setSelection(sel)
+            val imm = search.context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+            imm?.showSoftInput(search, InputMethodManager.SHOW_IMPLICIT)
+        }
+        applyFocus()
+        search.post { applyFocus() }
     }
 
     private fun langSwitch(context: Context, state: Host, ti: Boolean): View {
@@ -162,8 +212,8 @@ object SportPanel {
         fun chip(label: String, code: String, active: Boolean) = TextView(context).apply {
             text = label
             textSize = 13f
-            minHeight = dp(context, 48)
-            minWidth = dp(context, 64)
+            minHeight = dp(context, 44)
+            minWidth = dp(context, 60)
             gravity = Gravity.CENTER
             maxLines = 1
             setPadding(dp(context, 12), dp(context, 8), dp(context, 12), dp(context, 8))
@@ -260,7 +310,9 @@ object SportPanel {
 
     private fun renderList(context: Context, state: Host) {
         val pack = state.pack ?: SportStore.load(context)
-        state.adapter.submit(buildRows(context, pack, state.section, state.league))
+        val leagues = listOf("All") + SportLeagues.present(pack)
+        state.adapter.submit(listOf(SportItem.Controls(leagues, state.league, state.section)) + buildRows(context, pack, state.section, state.league))
+        restoreSearch(state)
     }
 
     private fun maybeScan(context: Context, state: Host) {
@@ -272,7 +324,11 @@ object SportPanel {
             val found = try { SportVideoScan.scan(context, LibraryCache.items) } catch (_: Exception) { emptyList() }
             scanned = found
             scanAt = System.currentTimeMillis()
-            main.post { renderList(context, state) }
+            main.post {
+                rememberSearch(state)
+                renderList(context, state)
+                restoreSearch(state)
+            }
         }
     }
 
@@ -348,7 +404,6 @@ object SportPanel {
         }
         val out = ArrayList<SportItem>()
         if (news.isNotEmpty()) {
-            out += SportItem.Heading(SportLang.t(context, "lead_story"))
             out += SportItem.Lead(news.first(), pack.league)
             news.drop(1).forEach { out += SportItem.Story(it, pack.league) }
         }
@@ -384,6 +439,7 @@ object SportPanel {
     data class Clip(val title: String, val file: File?, val league: String)
 
     sealed class SportItem {
+        data class Controls(val leagues: List<String>, val league: String, val section: String) : SportItem()
         data class Heading(val title: String) : SportItem()
         data class Heroes(val matches: List<SportFixture>, val packLeague: String) : SportItem()
         data class Match(val match: SportFixture, val packLeague: String) : SportItem()
@@ -405,6 +461,7 @@ object SportPanel {
 
         override fun getItemCount() = items.size
         override fun getItemViewType(position: Int) = when (items[position]) {
+            is SportItem.Controls -> 0
             is SportItem.Heading -> 1
             is SportItem.Heroes -> 2
             is SportItem.Match -> 3
@@ -428,6 +485,17 @@ object SportPanel {
             val box = holder.itemView as LinearLayout
             box.removeAllViews()
             when (val item = items[position]) {
+                is SportItem.Controls -> {
+                    val ti = SportLang.tigrinya(context)
+                    val host = liveHost
+                    box.addView(text(context, if ((host?.pack ?: SportStore.load(context)).sample) SportLang.t(context, "sample_pack") else SportLang.t(context, "offline_pack"), 12f, false, R.color.sport_muted, ti))
+                    box.addView(leagueBar(context, item.leagues, item.league, ti) { picked ->
+                        host?.onChange?.invoke(item.section, picked)
+                    })
+                    box.addView(sectionGrid(context, item.section, ti) { picked ->
+                        host?.onChange?.invoke(picked, item.league)
+                    })
+                }
                 is SportItem.Heading -> box.addView(text(context, item.title, 16f, true, R.color.sport_text, SportLang.tigrinya(context)).apply {
                     setPadding(0, dp(context, 8), 0, dp(context, 6))
                 })
@@ -470,13 +538,21 @@ object SportPanel {
             setPadding(0, dp(context, 10), 0, dp(context, 8))
         }
         row.addView(crestCol(context, match.home, true))
-        row.addView(text(context, match.score.ifBlank { SportLang.t(context, "vs") }, 26f, true, R.color.sport_hero_text, ti).apply {
+        val center = when {
+            match.score.isNotBlank() -> match.score
+            match.kickoff.isNotBlank() -> SportLang.kickoffTime(match.kickoff)
+            else -> SportLang.t(context, "vs")
+        }
+        row.addView(text(context, center, if (match.score.isBlank() && match.kickoff.isNotBlank()) 20f else 26f, true, R.color.sport_hero_text, ti).apply {
             gravity = Gravity.CENTER
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         })
         row.addView(crestCol(context, match.away, true))
         card.addView(row)
-        val whenText = SportLang.status(context, match.status).ifBlank { SportLang.kickoff(context, match.kickoff) }
+        val whenText = listOf(
+            SportLang.kickoffDate(ti, match.kickoff),
+            SportLang.status(context, match.status),
+        ).filter { it.isNotBlank() }.joinToString(" · ")
         card.addView(text(context, whenText, 12f, true, R.color.sport_hero_text, ti))
         return card
     }
@@ -655,7 +731,7 @@ object SportPanel {
             scaleType = ImageView.ScaleType.CENTER_CROP
             background = round(context, R.color.sport_hero, 16)
         }
-        bindNewsArt(context, news, packLeague, art, 720, 360)
+        bindNewsArt(context, news, packLeague, art, 720, 360, compact = false)
         card.addView(art)
         card.addView(badgeRow(context, news, packLeague, ti))
         card.addView(text(context, SportLang.headline(news, ti), 20f, true, R.color.sport_text, ti).apply { maxLines = 3 })
@@ -679,7 +755,7 @@ object SportPanel {
             scaleType = ImageView.ScaleType.CENTER_CROP
             background = round(context, R.color.sport_hero, 14)
         }
-        bindNewsArt(context, news, packLeague, art, 320, 320)
+        bindNewsArt(context, news, packLeague, art, 320, 320, compact = true)
         card.addView(art)
         val info = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
@@ -709,9 +785,10 @@ object SportPanel {
         return row
     }
 
-    private fun bindNewsArt(context: Context, news: SportNews, packLeague: String, view: ImageView, w: Int, h: Int) {
+    private fun bindNewsArt(context: Context, news: SportNews, packLeague: String, view: ImageView, w: Int, h: Int, compact: Boolean) {
         val shownLeague = SportNames.league(news.league.ifBlank { packLeague }, SportLang.tigrinya(context))
-        view.setImageBitmap(SportArt.bitmap(context, news, packLeague, w, h, shownLeague))
+        view.setImageBitmap(SportArt.bitmap(context, news, packLeague, w, h, shownLeague, compact))
+        view.clipToOutline = true
         val local = SportStore.imageFile(context, news.image) ?: return
         photoCache.get(local.absolutePath)?.let {
             view.setImageBitmap(it)
@@ -739,7 +816,7 @@ object SportPanel {
             scaleType = ImageView.ScaleType.CENTER_CROP
             background = round(activity, R.color.sport_hero, 18)
         }
-        bindNewsArt(activity, news, packLeague, art, 800, 400)
+        bindNewsArt(activity, news, packLeague, art, 800, 400, compact = false)
         box.addView(art)
         box.addView(badgeRow(activity, news, packLeague, ti))
         box.addView(text(activity, SportLang.headline(news, ti), 22f, true, R.color.sport_text, ti))

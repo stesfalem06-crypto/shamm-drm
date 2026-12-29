@@ -57,11 +57,13 @@ object SportCrest {
         club.substringBefore(" (").trim().lowercase()
 
     fun monogram(club: String): String {
+        codes[canonical(club)]?.let { return it }
         val words = canonical(club).split(Regex("[^a-z0-9]+")).filter { it.isNotBlank() && it !in skip }
         val raw = when {
             words.isEmpty() -> "FC"
             words.size == 1 -> words[0].take(3)
-            words.size == 2 -> (words[0].take(1) + words[1].take(2))
+            words.last() in setOf("city", "united", "town", "hotspur", "albion") -> words[0].take(3)
+            words.size == 2 -> words[0].take(1) + words[1].take(2)
             else -> words.take(3).joinToString("") { it.take(1) }
         }
         return raw.uppercase().padEnd(2, 'X').take(3)
@@ -76,6 +78,27 @@ object SportCrest {
     }
 
     private val skip = setOf("fc", "cf", "sc", "afc", "as", "ac", "ssc", "the", "de", "club")
+    private val codes = mapOf(
+        "arsenal" to "ARS", "aston villa" to "AVL", "afc bournemouth" to "BOU", "brentford" to "BRE",
+        "brighton & hove albion" to "BHA", "chelsea" to "CHE", "crystal palace" to "CRY", "everton" to "EVE",
+        "fulham" to "FUL", "ipswich town" to "IPS", "leeds united" to "LEE", "liverpool" to "LIV",
+        "manchester city" to "MCI", "manchester united" to "MUN", "newcastle united" to "NEW",
+        "nottingham forest" to "NFO", "sunderland" to "SUN", "tottenham hotspur" to "TOT",
+        "hull city" to "HUL", "coventry city" to "COV", "real madrid" to "RMA", "barcelona" to "BAR",
+        "atlético madrid" to "ATM", "athletic club" to "ATH", "sevilla" to "SEV", "real sociedad" to "RSO",
+        "villarreal" to "VIL", "real betis" to "BET", "valencia" to "VAL", "osasuna" to "OSA",
+        "celta vigo" to "CEL", "getafe" to "GET", "rayo vallecano" to "RAY", "mallorca" to "MLL",
+        "internazionale" to "INT", "ac milan" to "MIL", "juventus" to "JUV", "napoli" to "NAP",
+        "as roma" to "ROM", "lazio" to "LAZ", "atalanta" to "ATA", "fiorentina" to "FIO",
+        "bayern munich" to "BAY", "borussia dortmund" to "BVB", "bayer leverkusen" to "B04",
+        "rb leipzig" to "RBL", "eintracht frankfurt" to "SGE", "vfb stuttgart" to "VFB",
+        "paris saint-germain" to "PSG", "marseille" to "OM", "lyon" to "OL", "lille" to "LIL",
+        "as monaco" to "ASM", "nice" to "NIC", "lens" to "RCL", "rennes" to "REN",
+        "stade rennais" to "REN", "sporting cp" to "SCP", "fc porto" to "POR", "benfica" to "BEN",
+        "al ahly" to "AHL", "zamalek" to "ZAM", "esperance sportive de tunis" to "EST",
+        "mamelodi sundowns" to "SUN", "orlando pirates" to "ORL", "young africans" to "YNG",
+        "wydad" to "WAC", "rsb berkane" to "BER", "pyramids fc" to "PYR",
+    )
     private val palette = intArrayOf(
         0xFFB8F527.toInt(), 0xFF1B5E20.toInt(), 0xFF0D47A1.toInt(), 0xFFB71C1C.toInt(),
         0xFFF9A825.toInt(), 0xFF4A148C.toInt(), 0xFF00695C.toInt(), 0xFF37474F.toInt(),
@@ -97,19 +120,15 @@ object SportBadges {
 
     fun leagueMark(context: Context, league: String, sizeDp: Int = 22): Bitmap {
         val px = (sizeDp * context.resources.displayMetrics.density).toInt().coerceAtLeast(28)
-        val key = "lg:" + league + "@" + px
+        val key = "lgdot:" + league + "@" + px
         cache.get(key)?.let { return it }
         val bmp = Bitmap.createBitmap(px, px, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bmp)
         val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-        paint.color = leagueColor(league)
+        paint.color = 0xFFFFFFFF.toInt()
         canvas.drawCircle(px / 2f, px / 2f, px / 2f, paint)
-        paint.color = 0xFF0B0F0C.toInt()
-        paint.textAlign = Paint.Align.CENTER
-        paint.textSize = px * 0.34f
-        paint.isFakeBoldText = true
-        val label = leagueShort(league)
-        canvas.drawText(label, px / 2f, px / 2f - (paint.descent() + paint.ascent()) / 2f, paint)
+        paint.color = leagueColor(league)
+        canvas.drawCircle(px / 2f, px / 2f, px * 0.38f, paint)
         cache.put(key, bmp)
         return bmp
     }

@@ -55,9 +55,10 @@ object SportLang {
     fun kickoff(context: Context, raw: String): String = kickoff(tigrinya(context), raw)
 
     fun kickoff(tigrinya: Boolean, raw: String): String {
-        if (!tigrinya || raw.isBlank()) return raw
+        if (raw.isBlank()) return raw
         val parts = raw.trim().split(Regex("\\s+"))
         if (parts.size < 4) return raw
+        if (!tigrinya) return "${parts[0]} ${parts[1]} ${parts[2]} · ${parts[3]}"
         val day = weekdays[parts[0]] ?: return raw
         val date = parts[1]
         val month = monthsShort[parts[2]] ?: return raw
@@ -65,16 +66,31 @@ object SportLang {
         return "$day $date $month $time"
     }
 
+    fun kickoffTime(raw: String): String {
+        val parts = raw.trim().split(Regex("\\s+"))
+        return if (parts.size >= 4) parts[3] else raw
+    }
+
+    fun kickoffDate(tigrinya: Boolean, raw: String): String {
+        val parts = raw.trim().split(Regex("\\s+"))
+        if (parts.size < 3) return raw
+        if (!tigrinya) return "${parts[0]} ${parts[1]} ${parts[2]}"
+        val day = weekdays[parts[0]] ?: return raw
+        val month = monthsShort[parts[2]] ?: return raw
+        return "$day ${parts[1]} $month"
+    }
+
     fun newsDate(context: Context, raw: String): String = newsDate(tigrinya(context), raw)
 
     fun newsDate(tigrinya: Boolean, raw: String): String {
-        if (!tigrinya || raw.isBlank()) return raw
+        if (raw.isBlank()) return raw
         val bits = raw.split("-")
         if (bits.size != 3) return raw
         val year = bits[0]
         val month = bits[1].toIntOrNull() ?: return raw
         val day = bits[2].toIntOrNull() ?: return raw
-        val monthName = months.getOrNull(month - 1) ?: return raw
+        val monthName = if (tigrinya) months.getOrNull(month - 1) else monthsEn.getOrNull(month - 1)
+        monthName ?: return raw
         return "$day $monthName $year"
     }
 
@@ -120,6 +136,11 @@ object SportLang {
     private val months = listOf(
         "ጥሪ", "ለካቲት", "መጋቢት", "ሚያዝያ", "ግንቦት", "ሰነ",
         "ሓምለ", "ነሓሰ", "መስከረም", "ጥቅምቲ", "ሕዳር", "ታሕሳስ",
+    )
+
+    private val monthsEn = listOf(
+        "Jan", "Feb", "Mar", "Apr", "May", "Jun",
+        "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
     )
 
     private val strings = mapOf(
