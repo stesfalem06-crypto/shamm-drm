@@ -51,6 +51,8 @@ internal static class CaptureProgram
         Directory.CreateDirectory(ready);
         CreateSamples(downloads);
 
+        // Pack URIs in MainWindow.xaml live in the real app assembly.
+        Application.ResourceAssembly = typeof(MainWindow).Assembly;
         var app = new App
         {
             ShutdownMode = ShutdownMode.OnExplicitShutdown
