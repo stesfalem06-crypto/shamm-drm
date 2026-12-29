@@ -15,6 +15,7 @@ public static class NativeWin {
     [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr hWnd, out RECT lpRect);
     [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr hWnd, IntPtr hdcBlt, uint nFlags);
     [DllImport("user32.dll")] public static extern bool MoveWindow(IntPtr hWnd, int X, int Y, int nWidth, int nHeight, bool bRepaint);
+    public const int SW_MAXIMIZE = 3;
     [DllImport("user32.dll")] public static extern bool SetCursorPos(int X, int Y);
     [DllImport("user32.dll")] public static extern void mouse_event(int dwFlags, int dx, int dy, int dwData, int dwExtraInfo);
     public const int SW_RESTORE = 9;
@@ -53,21 +54,54 @@ function Wait-Until([scriptblock]$cond, [int]$seconds = 20, [string]$what = "con
 
 function Get-Desktop { [System.Windows.Automation.AutomationElement]::RootElement }
 
+function Get-TopWindows {
+    $cond = New-Object System.Windows.Automation.PropertyCondition(
+        [System.Windows.Automation.AutomationElement]::ControlTypeProperty,
+        [System.Windows.Automation.ControlType]::Window)
+    return (Get-Desktop).FindAll([System.Windows.Automation.TreeScope]::Children, $cond)
+}
+
+function Dump-Windows {
+    foreach ($w in Get-TopWindows) {
+        Log ("Window: " + $w.Current.Name)
+    }
+}
+
 function Find-WindowByName([string]$name, [int]$seconds = 20) {
     $script:found = $null
-    Wait-Until {
-        $cond = New-Object System.Windows.Automation.PropertyCondition(
-            [System.Windows.Automation.AutomationElement]::NameProperty, $name)
-        $script:found = (Get-Desktop).FindFirst([System.Windows.Automation.TreeScope]::Children, $cond)
-        return $null -ne $script:found
-    } $seconds "window '$name'"
+    try {
+        Wait-Until {
+            $script:found = $null
+            foreach ($w in Get-TopWindows) {
+                $n = $w.Current.Name
+                if ($n -eq $name -or $n -like "*$name*") {
+                    $script:found = $w
+                    return $true
+                }
+            }
+            return $false
+        } $seconds "window '$name'"
+    } catch {
+        Dump-Windows
+        throw
+    }
     return $script:found
 }
 
 function Find-Descendant($root, [string]$name) {
     $cond = New-Object System.Windows.Automation.PropertyCondition(
         [System.Windows.Automation.AutomationElement]::NameProperty, $name)
-    return $root.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $cond)
+    $exact = $root.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $cond)
+    if ($exact) { return $exact }
+    $all = $root.FindAll([System.Windows.Automation.TreeScope]::Descendants,
+        [System.Windows.Automation.Condition]::TrueCondition)
+    foreach ($el in $all) {
+        $n = $el.Current.Name
+        if ($n -and ($n -eq $name -or $n.StartsWith($name) -or $n -like "*$name*")) {
+            return $el
+        }
+    }
+    return $null
 }
 
 function Find-AllDescendants($root, [string]$name) {
@@ -81,6 +115,7 @@ function Invoke-Element($el) {
     try {
         $inv = $el.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern)
         $inv.Invoke()
+        Start-Sleep -Milliseconds 300
         return
     } catch {}
     try {
@@ -345,11 +380,12 @@ foreach ($s in $samples) {
     }
 }
 
-# Copy published app next to the sample folders for the install screenshot.
+# Copy only the files that ship in the release zip.
 Copy-Item $Exe (Join-Path $appDir "XSportOrganizer.exe") -Force
 if ($env:CAPTURE_ZIPDIR) {
-    Get-ChildItem $env:CAPTURE_ZIPDIR | ForEach-Object {
-        Copy-Item $_.FullName (Join-Path $appDir $_.Name) -Force
+    foreach ($name in @("Install-XSportOrganizer.bat", "README.txt", "XSportOrganizer.exe")) {
+        $src = Join-Path $env:CAPTURE_ZIPDIR $name
+        if (Test-Path $src) { Copy-Item $src (Join-Path $appDir $name) -Force }
     }
 }
 
@@ -365,7 +401,7 @@ if ($proc.HasExited) {
 Log "App process started. PID $($proc.Id)"
 $main = Find-WindowByName "X Sport Organizer" 25
 $hwnd = Get-Hwnd $main
-[NativeWin]::MoveWindow($hwnd, 20, 20, 1240, 760, $true) | Out-Null
+[NativeWin]::ShowWindow($hwnd, [NativeWin]::SW_MAXIMIZE) | Out-Null
 Start-Sleep -Milliseconds 600
 $main = Find-WindowByName "X Sport Organizer" 10
 
@@ -388,8 +424,22 @@ Capture-Window $main (Join-Path $OutDir "03-main-tour.png") @(
 )
 
 Log "About window"
-Invoke-Element (Find-Descendant $main "About")
-$about = Find-WindowByName "About X Sport Organizer" 10
+$aboutBtn = Find-Descendant $main "About"
+if (-not $aboutBtn) { throw "About button not found" }
+Invoke-Element $aboutBtn
+Start-Sleep -Milliseconds 500
+# If Invoke did not open the dialog, click the button with the mouse.
+try {
+    $about = Find-WindowByName "About X Sport Organizer" 4
+} catch {
+    $rect = $aboutBtn.Current.BoundingRectangle
+    $x = [int]($rect.X + $rect.Width / 2)
+    $y = [int]($rect.Y + $rect.Height / 2)
+    [NativeWin]::SetCursorPos($x, $y) | Out-Null
+    [NativeWin]::mouse_event([NativeWin]::MOUSEEVENTF_LEFTDOWN, 0, 0, 0, 0)
+    [NativeWin]::mouse_event([NativeWin]::MOUSEEVENTF_LEFTUP, 0, 0, 0, 0)
+    $about = Find-WindowByName "About" 10
+}
 Capture-Window $about (Join-Path $OutDir "04-about.png") @(
     @{ Element = (Find-Descendant $about "Close"); Number = 1 }
 )
