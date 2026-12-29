@@ -206,45 +206,38 @@ function Capture-NamedWindow([string]$name, [string]$file, $highlightNames) {
     return $win
 }
 
-function Select-ListItem($window, [string]$fileName) {
+function Find-ListRow($window, [string]$fileName) {
     $item = Find-Descendant $window $fileName
-    if ($null -eq $item) {
-        # GridView rows often expose the first cell text, not the row name.
-        $all = $window.FindAll([System.Windows.Automation.TreeScope]::Descendants,
-            (New-Object System.Windows.Automation.PropertyCondition(
-                [System.Windows.Automation.AutomationElement]::ControlTypeProperty,
-                [System.Windows.Automation.ControlType]::DataItem)))
-        foreach ($row in $all) {
-            if ($row.Current.Name -like "*$fileName*" -or (Find-Descendant $row $fileName)) {
-                $item = $row
-                break
-            }
-        }
-    }
-    if ($null -eq $item) { throw "Could not find list row $fileName" }
-    try {
-        $sel = $item.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern)
-        $sel.Select()
-    } catch {
-        Invoke-Element $item
-    }
-}
-
-function Add-ListItem($window, [string]$fileName) {
-    $item = $null
+    if ($item) { return $item }
     $all = $window.FindAll([System.Windows.Automation.TreeScope]::Descendants,
         (New-Object System.Windows.Automation.PropertyCondition(
             [System.Windows.Automation.AutomationElement]::ControlTypeProperty,
             [System.Windows.Automation.ControlType]::DataItem)))
     foreach ($row in $all) {
         if ($row.Current.Name -like "*$fileName*" -or (Find-Descendant $row $fileName)) {
-            $item = $row
-            break
+            return $row
         }
     }
+    return $null
+}
+
+function Select-ListItem($window, [string]$fileName) {
+    $item = Find-ListRow $window $fileName
     if ($null -eq $item) { throw "Could not find list row $fileName" }
-    $sel = $item.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern)
-    $sel.AddToSelection()
+    Click-Element $item
+}
+
+function Add-ListItem($window, [string]$fileName) {
+    $item = Find-ListRow $window $fileName
+    if ($null -eq $item) { throw "Could not find list row $fileName" }
+    # Ctrl+click adds the row to the current selection.
+    $pt = $item.GetClickablePoint()
+    [NativeWin]::SetCursorPos([int]$pt.X, [int]$pt.Y) | Out-Null
+    [System.Windows.Forms.SendKeys]::SendWait("{CTRLDOWN}")
+    [NativeWin]::mouse_event([NativeWin]::MOUSEEVENTF_LEFTDOWN, 0, 0, 0, 0)
+    [NativeWin]::mouse_event([NativeWin]::MOUSEEVENTF_LEFTUP, 0, 0, 0, 0)
+    [System.Windows.Forms.SendKeys]::SendWait("{CTRLUP}")
+    Start-Sleep -Milliseconds 200
 }
 
 function Set-OutputPath($window, [string]$path) {
@@ -403,8 +396,8 @@ $main = Find-WindowByName "X Sport Organizer" 25
 $hwnd = Get-Hwnd $main
 [NativeWin]::ShowWindow($hwnd, [NativeWin]::SW_RESTORE) | Out-Null
 $screen = [System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea
-$winW = [Math]::Min(1240, $screen.Width - 8)
-$winH = [Math]::Min(760, $screen.Height - 8)
+$winW = [Math]::Max(980, $screen.Width - 8)
+$winH = [Math]::Max(560, $screen.Height - 8)
 [NativeWin]::MoveWindow($hwnd, 4, 4, $winW, $winH, $true) | Out-Null
 Start-Sleep -Milliseconds 600
 $main = Find-WindowByName "X Sport Organizer" 10
@@ -464,6 +457,19 @@ Invoke-Element (Find-Descendant $main "Add Files")
 Handle-OpenFileDialog $downloads @($samples.Name)
 Start-Sleep -Seconds 1
 $main = Find-WindowByName "X Sport Organizer" 10
+# The File name box may accept only some long quoted paths. Add Folder loads the rest.
+if (-not (Find-Descendant $main "Salah shorts.mp4")) {
+    Log "Add Files did not load every sample; using Add Folder"
+    try {
+        $dlg = Find-WindowByName "Add sport videos" 2
+        $cancel = Find-Descendant $dlg "Cancel"
+        if ($cancel) { Click-Element $cancel }
+    } catch {}
+    Invoke-Element (Find-Descendant $main "Add Folder")
+    Handle-FolderDialog "Add a folder of sport videos" $downloads "05b-add-folder-dialog.png"
+    Start-Sleep -Seconds 1
+    $main = Find-WindowByName "X Sport Organizer" 10
+}
 Wait-Until {
     $null -ne (Find-Descendant $main "Arsenal vs Chelsea Extended Highlights.mp4")
 } 15 "files in the list"
@@ -477,8 +483,8 @@ Capture-Window $main (Join-Path $OutDir "06-files-added.png") @(
 
 Log "Select rows and assign category / league"
 Select-ListItem $main "Vinicius skill reel.mp4"
-Add-ListItem $main "Salah shorts.mp4"
-Add-ListItem $main "Champions League anthem reel.mp4"
+if (Find-ListRow $main "Salah shorts.mp4") { Add-ListItem $main "Salah shorts.mp4" }
+if (Find-ListRow $main "Champions League anthem reel.mp4") { Add-ListItem $main "Champions League anthem reel.mp4" }
 Capture-Window $main (Join-Path $OutDir "07-rows-selected.png") @(
     @{ Element = (Find-Descendant $main "2  Reels"); Number = 1 }
 )
@@ -487,11 +493,15 @@ Start-Sleep -Milliseconds 400
 Select-ListItem $main "Vinicius skill reel.mp4"
 Invoke-Element (Find-Descendant $main "La Liga")
 Start-Sleep -Milliseconds 300
-Select-ListItem $main "Salah shorts.mp4"
-Invoke-Element (Find-Descendant $main "PL")
-Start-Sleep -Milliseconds 300
-Select-ListItem $main "Champions League anthem reel.mp4"
-Invoke-Element (Find-Descendant $main "UCL")
+if (Find-ListRow $main "Salah shorts.mp4") {
+    Select-ListItem $main "Salah shorts.mp4"
+    Invoke-Element (Find-Descendant $main "PL")
+    Start-Sleep -Milliseconds 300
+}
+if (Find-ListRow $main "Champions League anthem reel.mp4") {
+    Select-ListItem $main "Champions League anthem reel.mp4"
+    Invoke-Element (Find-Descendant $main "UCL")
+}
 Start-Sleep -Milliseconds 400
 Capture-Window $main (Join-Path $OutDir "08-category-league-assigned.png") @(
     @{ Element = (Find-Descendant $main "2  Reels"); Number = 1 },
