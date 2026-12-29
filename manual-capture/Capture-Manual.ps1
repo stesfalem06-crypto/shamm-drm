@@ -285,56 +285,40 @@ function Handle-OpenFileDialog([string]$folder, [string[]]$files) {
     Start-Sleep -Milliseconds 500
     Capture-Window $dlg (Join-Path $OutDir "05-add-files-dialog.png") @()
 
-    # Type the folder into the filename box, then Enter, then select files.
-    $edit = $dlg.FindFirst([System.Windows.Automation.TreeScope]::Descendants,
-        (New-Object System.Windows.Automation.PropertyCondition(
-            [System.Windows.Automation.AutomationElement]::ControlTypeProperty,
-            [System.Windows.Automation.ControlType]::Edit)))
-    if ($edit) {
-        try {
-            $vp = $edit.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern)
-            $vp.SetValue($folder)
-        } catch {
-            $edit.SetFocus()
-            [System.Windows.Forms.SendKeys]::SendWait("^a")
-            [System.Windows.Forms.SendKeys]::SendWait($folder)
-        }
-        [System.Windows.Forms.SendKeys]::SendWait("{ENTER}")
-        Start-Sleep -Seconds 1
-    }
-    $dlg = $script:dlgFound
-    try {
-        $dlg = Find-WindowByName "Add sport videos" 5
-    } catch {}
-    # Select listed files with Ctrl+A in the dialog list.
-    $dlg.SetFocus()
+    $hwnd = Get-Hwnd $dlg
+    if ($hwnd -ne [IntPtr]::Zero) { [NativeWin]::SetForegroundWindow($hwnd) | Out-Null }
+    Start-Sleep -Milliseconds 200
+    # File name box is the reliable way to jump to D:\Sport Videos\Downloads.
+    [System.Windows.Forms.SendKeys]::SendWait("%n")
+    Start-Sleep -Milliseconds 200
+    [System.Windows.Forms.Clipboard]::SetText($folder)
+    [System.Windows.Forms.SendKeys]::SendWait("^a")
+    [System.Windows.Forms.SendKeys]::SendWait("^v")
+    [System.Windows.Forms.SendKeys]::SendWait("{ENTER}")
+    Start-Sleep -Seconds 1
+    try { $dlg = Find-WindowByName "Add sport videos" 5 } catch {}
+    $hwnd = Get-Hwnd $dlg
+    if ($hwnd -ne [IntPtr]::Zero) { [NativeWin]::SetForegroundWindow($hwnd) | Out-Null }
     [System.Windows.Forms.SendKeys]::SendWait("^a")
     Start-Sleep -Milliseconds 300
     $open = Find-Descendant $dlg "Open"
-    if ($open) { Invoke-Element $open } else { [System.Windows.Forms.SendKeys]::SendWait("{ENTER}") }
+    if ($open) { Click-Element $open } else { [System.Windows.Forms.SendKeys]::SendWait("{ENTER}") }
 }
 
 function Handle-FolderDialog([string]$title, [string]$folder, [string]$shotName) {
     $dlg = Find-WindowByName $title 15
     Start-Sleep -Milliseconds 400
     if ($shotName) { Capture-Window $dlg (Join-Path $OutDir $shotName) @() }
-    $edit = $dlg.FindFirst([System.Windows.Automation.TreeScope]::Descendants,
-        (New-Object System.Windows.Automation.PropertyCondition(
-            [System.Windows.Automation.AutomationElement]::ControlTypeProperty,
-            [System.Windows.Automation.ControlType]::Edit)))
-    if ($edit) {
-        try {
-            $vp = $edit.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern)
-            $vp.SetValue($folder)
-        } catch {
-            $edit.SetFocus()
-            [System.Windows.Forms.SendKeys]::SendWait("^a")
-            [System.Windows.Forms.SendKeys]::SendWait($folder)
-        }
-    }
+    $hwnd = Get-Hwnd $dlg
+    if ($hwnd -ne [IntPtr]::Zero) { [NativeWin]::SetForegroundWindow($hwnd) | Out-Null }
+    [System.Windows.Forms.Clipboard]::SetText($folder)
+    [System.Windows.Forms.SendKeys]::SendWait("%n")
+    Start-Sleep -Milliseconds 150
+    [System.Windows.Forms.SendKeys]::SendWait("^a")
+    [System.Windows.Forms.SendKeys]::SendWait("^v")
     $select = Find-Descendant $dlg "Select Folder"
     if (-not $select) { $select = Find-Descendant $dlg "OK" }
-    if ($select) { Invoke-Element $select } else { [System.Windows.Forms.SendKeys]::SendWait("{ENTER}") }
+    if ($select) { Click-Element $select } else { [System.Windows.Forms.SendKeys]::SendWait("{ENTER}") }
 }
 
 function Capture-Explorer([string]$folder, [string]$file) {
