@@ -8,6 +8,7 @@ and explained before the next one starts.
 - **Xama Master** (Windows) — imports & encrypts videos, sets token price
 - **X Seller** (Windows) — shop-owner app: search library, send to a phone over USB, tracks debt
 - **Xama** (Android) — video player; plays protected + regular videos, TikTok-style feed for vertical clips
+- **X Sport Organizer** (Windows) — offline batch tagger that sorts downloaded football videos into `Sport\Highlights`, `Sport\Reels`, and `Sport\News` for X Player
 - **crypto-core** (Rust) — shared encryption engine used by all three, so the security logic is defined once, not reimplemented per platform
 
 ## Phase status

@@ -1,0 +1,33 @@
+name: Build X Sport Organizer
+
+on:
+  push:
+    paths:
+      - "XSportOrganizer/**"
+      - ".github/workflows/build-xsport-organizer.yml"
+  workflow_dispatch: {}
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup .NET 8
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+
+      - name: Test
+        run: dotnet test XSportOrganizer/XSportOrganizer.Tests/XSportOrganizer.Tests.csproj -c Release
+
+      - name: Publish win-x64
+        run: dotnet publish XSportOrganizer/XSportOrganizer/XSportOrganizer.csproj -c Release -r win-x64 --self-contained true -o publish/x64
+
+      - name: Publish win-x86
+        run: dotnet publish XSportOrganizer/XSportOrganizer/XSportOrganizer.csproj -c Release -r win-x86 --self-contained true -o publish/x86
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: XSportOrganizer-windows
+          path: publish/

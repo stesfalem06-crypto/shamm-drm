@@ -1,0 +1,58 @@
+name: Capture X Sport Organizer Manual
+
+on:
+  push:
+    paths:
+      - "manual-capture/**"
+      - ".github/workflows/capture-xsport-manual.yml"
+  workflow_dispatch: {}
+
+jobs:
+  capture:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup .NET 8
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+
+      - name: Stage sample folders
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path "D:\Sport Videos" | Out-Null
+          New-Item -ItemType Directory -Force -Path manual-capture\screenshots | Out-Null
+          Set-Content -Path manual-capture\screenshots\capture-log.txt -Value "capture started"
+
+      - name: Build capture-only harness
+        run: dotnet build manual-capture/XSportOrganizer.Capture/XSportOrganizer.Capture.csproj -c Release -r win-x64 --self-contained true
+
+      - name: Render real MainWindow states
+        shell: pwsh
+        env:
+          CAPTURE_ROOT: D:\Sport Videos
+          CAPTURE_OUT: ${{ github.workspace }}\manual-capture\screenshots
+        run: |
+          $exe = Get-ChildItem -Recurse manual-capture\XSportOrganizer.Capture\bin\Release -Filter XSportOrganizer.Capture.exe | Select-Object -First 1
+          if (-not $exe) { throw "Capture exe not found" }
+          $p = Start-Process -FilePath $exe.FullName -PassThru
+          if (-not $p.WaitForExit(90000)) {
+            Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
+            throw "Capture harness timed out after 90 seconds"
+          }
+          Get-ChildItem manual-capture\screenshots | Select-Object Name, Length | Format-Table -AutoSize
+          if (Test-Path manual-capture\screenshots\capture-log.txt) {
+            Get-Content manual-capture\screenshots\capture-log.txt
+          }
+          if (-not (Test-Path manual-capture\screenshots\13-organize-done.png) -and -not (Test-Path manual-capture\screenshots\06-files-added.png)) {
+            throw "Capture harness produced no usable screenshots. Exit $($p.ExitCode)"
+          }
+
+      - name: Upload screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: xsport-manual-screenshots
+          path: manual-capture/screenshots/
+          if-no-files-found: warn
