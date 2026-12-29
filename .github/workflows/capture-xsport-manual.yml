@@ -1,0 +1,48 @@
+name: Capture X Sport Organizer Manual
+
+on:
+  push:
+    paths:
+      - "manual-capture/**"
+      - ".github/workflows/capture-xsport-manual.yml"
+  workflow_dispatch: {}
+
+jobs:
+  capture:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup .NET 8
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+
+      - name: Publish win-x64
+        run: dotnet publish XSportOrganizer/XSportOrganizer/XSportOrganizer.csproj -c Release -r win-x64 --self-contained true -o publish/x64
+
+      - name: Stage release zip layout
+        shell: pwsh
+        run: |
+          Copy-Item XSportOrganizer\Install-XSportOrganizer.bat publish\x64\Install-XSportOrganizer.bat
+          Copy-Item XSportOrganizer\README.md publish\x64\README.txt
+          New-Item -ItemType Directory -Force -Path C:\SportDisk | Out-Null
+          subst D: C:\SportDisk
+          New-Item -ItemType Directory -Force -Path "D:\Sport Videos" | Out-Null
+
+      - name: Launch app and capture screenshots
+        shell: pwsh
+        env:
+          CAPTURE_EXE: ${{ github.workspace }}\publish\x64\XSportOrganizer.exe
+          CAPTURE_ZIPDIR: ${{ github.workspace }}\publish\x64
+          CAPTURE_ROOT: D:\Sport Videos
+          CAPTURE_OUT: ${{ github.workspace }}\manual-capture\screenshots
+        run: |
+          powershell -NoProfile -ExecutionPolicy Bypass -File manual-capture\Capture-Manual.ps1
+
+      - name: Upload screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: xsport-manual-screenshots
+          path: manual-capture/screenshots/
