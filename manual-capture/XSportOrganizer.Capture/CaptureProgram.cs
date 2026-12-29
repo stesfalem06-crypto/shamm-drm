@@ -33,6 +33,7 @@ internal static class CaptureProgram
 
         try
         {
+            Application.ResourceAssembly = typeof(MainWindow).Assembly;
             Run(root, outDir, Log);
             Log("Capture complete");
         }
@@ -51,8 +52,6 @@ internal static class CaptureProgram
         Directory.CreateDirectory(ready);
         CreateSamples(downloads);
 
-        // Pack URIs in MainWindow.xaml live in the real app assembly.
-        Application.ResourceAssembly = typeof(MainWindow).Assembly;
         var app = new App
         {
             ShutdownMode = ShutdownMode.OnExplicitShutdown
