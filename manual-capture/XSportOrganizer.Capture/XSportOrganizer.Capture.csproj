@@ -9,14 +9,26 @@
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
     <DefineConstants>MANUAL_CAPTURE</DefineConstants>
     <ApplicationManifest>..\..\XSportOrganizer\XSportOrganizer\app.manifest</ApplicationManifest>
-    <!-- Capture-only build. Never shipped. -->
+    <!-- Capture-only build. Never shipped. Compiles the real app XAML into this assembly. -->
     <AssemblyName>XSportOrganizer.Capture</AssemblyName>
     <StartupObject>XSportOrganizer.Capture.CaptureProgram</StartupObject>
+    <EnableDefaultApplicationDefinition>false</EnableDefaultApplicationDefinition>
   </PropertyGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\..\XSportOrganizer\XSportOrganizer\XSportOrganizer.csproj" />
+    <ProjectReference Include="..\..\XSportOrganizer\XSportOrganizer.Core\XSportOrganizer.Core.csproj" />
     <PackageReference Include="System.Drawing.Common" Version="8.0.8" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ApplicationDefinition Include="CaptureApp.xaml" />
+    <Page Include="..\..\XSportOrganizer\XSportOrganizer\MainWindow.xaml" Link="MainWindow.xaml" />
+    <Compile Include="..\..\XSportOrganizer\XSportOrganizer\MainWindow.xaml.cs" Link="MainWindow.xaml.cs" />
+    <Page Include="..\..\XSportOrganizer\XSportOrganizer\Views\AboutWindow.xaml" Link="Views\AboutWindow.xaml" />
+    <Compile Include="..\..\XSportOrganizer\XSportOrganizer\Views\AboutWindow.xaml.cs" Link="Views\AboutWindow.xaml.cs" />
+    <Compile Include="..\..\XSportOrganizer\XSportOrganizer\Models\OrganizeRow.cs" Link="Models\OrganizeRow.cs" />
+    <Resource Include="..\..\XSportOrganizer\XSportOrganizer\Assets\xsportorganizer.ico" Link="Assets\xsportorganizer.ico" />
+    <Resource Include="..\..\XSportOrganizer\XSportOrganizer\Assets\xsportorganizer.png" Link="Assets\xsportorganizer.png" />
   </ItemGroup>
 
 </Project>

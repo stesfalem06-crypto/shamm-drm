@@ -33,7 +33,6 @@ internal static class CaptureProgram
 
         try
         {
-            Application.ResourceAssembly = typeof(MainWindow).Assembly;
             Run(root, outDir, Log);
             Log("Capture complete");
         }
