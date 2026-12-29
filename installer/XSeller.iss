@@ -61,7 +61,7 @@ Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; WorkingDi
 [Run]
 Filename: "{app}\{#MyAppExeName}"; Description: "Launch {#MyAppName}"; Flags: nowait postinstall skipifsilent
 ; Optional: install USB drivers (asks for elevation once)
-Filename: "{app}\drivers\install-drivers.cmd"; Parameters: "/quiet"; Flags: runhidden skipifdoesntexist; StatusMsg: "Installing phone USB drivers…"; Check: DriverPrompt
+Filename: "{app}\drivers\install-drivers.cmd"; Parameters: "/quiet"; Flags: runhidden skipifdoesntexist skipifsilent; StatusMsg: "Installing phone USB drivers…"; Check: DriverPrompt
 
 [Code]
 function DriverPrompt: Boolean;

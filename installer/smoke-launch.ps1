@@ -1,12 +1,12 @@
 # Install X Seller x64 and x86, launch each installed exe, and require a visible main window.
-# Writes screenshots and logs under publish\smoke (or -OutDir).
+# Diagnostics go to -OutDir (CI uses RUNNER_TEMP), never into the shipped publish folder.
 param(
   [Parameter(Mandatory=$true)][string]$X64Setup,
   [Parameter(Mandatory=$true)][string]$X86Setup,
   [string]$OutDir = ""
 )
 $ErrorActionPreference = "Stop"
-if (-not $OutDir) { $OutDir = Join-Path (Get-Location) "smoke" }
+if (-not $OutDir) { $OutDir = Join-Path $env:TEMP "xseller-smoke" }
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
 
 Add-Type -AssemblyName System.Windows.Forms
@@ -21,6 +21,9 @@ public static class SmokeWin {
   [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr hWnd);
   [DllImport("user32.dll")] public static extern int GetWindowText(IntPtr hWnd, StringBuilder lpString, int nMaxCount);
   [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint pid);
+  [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr hWnd, IntPtr hdcBlt, uint nFlags);
+  [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr hWnd, out RECT lpRect);
+  public struct RECT { public int Left; public int Top; public int Right; public int Bottom; }
 }
 "@
 
@@ -31,16 +34,16 @@ function Write-Smoke([string]$msg) {
 }
 
 function Get-AppWindows([int]$processId) {
-  $found = New-Object System.Collections.Generic.List[string]
+  $found = New-Object System.Collections.Generic.List[object]
   $cb = [SmokeWin+EnumProc]{
     param($h, $l)
-    $pid = 0
-    [void][SmokeWin]::GetWindowThreadProcessId($h, [ref]$pid)
-    if ($pid -eq $processId -and [SmokeWin]::IsWindowVisible($h)) {
+    $wpid = 0
+    [void][SmokeWin]::GetWindowThreadProcessId($h, [ref]$wpid)
+    if ($wpid -eq $processId -and [SmokeWin]::IsWindowVisible($h)) {
       $sb = New-Object System.Text.StringBuilder 512
       [void][SmokeWin]::GetWindowText($h, $sb, $sb.Capacity)
       $title = $sb.ToString()
-      if ($title) { $found.Add($title) }
+      if ($title) { $found.Add([pscustomobject]@{ Handle = $h; Title = $title }) }
     }
     return $true
   }
@@ -48,7 +51,26 @@ function Get-AppWindows([int]$processId) {
   return $found
 }
 
-function Save-Screenshot([string]$path) {
+function Save-Screenshot([string]$path, $window) {
+  try {
+    if ($window -and $window.Handle -ne [IntPtr]::Zero) {
+      $rect = New-Object SmokeWin+RECT
+      if ([SmokeWin]::GetWindowRect($window.Handle, [ref]$rect)) {
+        $w = [Math]::Max(1, $rect.Right - $rect.Left)
+        $h = [Math]::Max(1, $rect.Bottom - $rect.Top)
+        $bmp = New-Object System.Drawing.Bitmap $w, $h
+        $g = [System.Drawing.Graphics]::FromImage($bmp)
+        $hdc = $g.GetHdc()
+        [void][SmokeWin]::PrintWindow($window.Handle, $hdc, 2)
+        $g.ReleaseHdc($hdc)
+        $bmp.Save($path, [System.Drawing.Imaging.ImageFormat]::Png)
+        $g.Dispose(); $bmp.Dispose()
+        return
+      }
+    }
+  } catch {
+    Write-Smoke "PrintWindow screenshot failed: $($_.Exception.Message)"
+  }
   $bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
   $bmp = New-Object System.Drawing.Bitmap $bounds.Width, $bounds.Height
   $g = [System.Drawing.Graphics]::FromImage($bmp)
@@ -57,38 +79,44 @@ function Save-Screenshot([string]$path) {
   $g.Dispose(); $bmp.Dispose()
 }
 
+function Stop-Named([string[]]$names) {
+  foreach ($name in $names) {
+    Get-Process -Name $name -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+  }
+}
+
 function Stop-XSeller {
-  Get-Process -Name "XSeller" -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+  Stop-Named @("XSeller")
   Start-Sleep -Seconds 1
+}
+
+function Wait-ProcessOnly([System.Diagnostics.Process]$proc, [int]$timeoutSec, [string]$label) {
+  # Wait only for this PID. Do not use Start-Process -Wait: Windows PowerShell 5.1
+  # waits for the whole process tree, including installer children such as the app,
+  # driver setup, or adb.
+  $exited = $proc.WaitForExit($timeoutSec * 1000)
+  if (-not $exited) {
+    Write-Smoke "$label timed out after ${timeoutSec}s (pid $($proc.Id)); stopping that process only"
+    try { Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue } catch { }
+    throw "$label timed out after ${timeoutSec}s"
+  }
+  # Refresh exit code after WaitForExit.
+  $proc.Refresh()
+  return $proc.ExitCode
 }
 
 function Install-Setup([string]$setup, [string]$arch) {
   if (!(Test-Path $setup)) { throw "Missing installer: $setup" }
   Write-Smoke "Installing $arch from $setup"
-  $p = Start-Process -FilePath $setup -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART","/SP-" -Wait -PassThru
-  Write-Smoke "$arch installer exit $($p.ExitCode)"
-  if ($p.ExitCode -ne 0) { throw "$arch installer failed with $($p.ExitCode)" }
+  $p = Start-Process -FilePath $setup -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART","/SP-" -PassThru
+  $code = Wait-ProcessOnly $p 120 "$arch installer"
+  Write-Smoke "$arch installer exit $code"
+  if ($code -ne 0) { throw "$arch installer failed with $code" }
+  # Driver setup is not part of the launch check. Stop leftovers so they cannot linger.
+  Stop-Named @("msiexec", "pnputil")
 }
 
-function Launch-And-Check([string]$arch) {
-  $exe = Join-Path $env:LOCALAPPDATA "XSeller\XSeller.exe"
-  $dll = Join-Path $env:LOCALAPPDATA "XSeller\shamm_crypto.dll"
-  if (!(Test-Path $exe)) { throw "$arch installed exe missing: $exe" }
-  if (!(Test-Path $dll)) { throw "$arch shamm_crypto.dll missing next to installed exe" }
-  Write-Smoke "Launching $arch $exe"
-  $env:XSELLER_SMOKE = "1"
-  $proc = Start-Process -FilePath $exe -WorkingDirectory (Split-Path $exe) -PassThru
-  $deadline = (Get-Date).AddSeconds(25)
-  $titles = @()
-  while ((Get-Date) -lt $deadline) {
-    Start-Sleep -Milliseconds 500
-    if ($proc.HasExited) { break }
-    $titles = @(Get-AppWindows $proc.Id)
-    if ($titles | Where-Object { $_ -like "*X Seller*" }) { break }
-  }
-  $alive = -not $proc.HasExited
-  $shot = Join-Path $OutDir ("window-" + $arch + ".png")
-  try { Save-Screenshot $shot } catch { Write-Smoke "Screenshot failed: $($_.Exception.Message)" }
+function Collect-Diagnostics([string]$arch) {
   $logCandidates = @(
     (Join-Path ([Environment]::GetFolderPath("MyDocuments")) "XSeller\startup.log"),
     (Join-Path $env:TEMP "xseller-startup.log")
@@ -101,19 +129,47 @@ function Launch-And-Check([string]$arch) {
     }
   }
   try {
-    Get-WinEvent -FilterHashtable @{ LogName = "Application"; StartTime = (Get-Date).AddMinutes(-5) } -ErrorAction SilentlyContinue |
-      Where-Object { $_.Message -match "XSeller" } |
-      Select-Object -First 8 |
-      ForEach-Object { Write-Smoke ("EVENT " + $_.TimeCreated + " " + $_.Id + " " + ($_.Message -replace "\s+", " ").Substring(0, [Math]::Min(400, ($_.Message -replace "\s+", " ").Length))) }
+    $events = Get-WinEvent -FilterHashtable @{ LogName = "Application"; StartTime = (Get-Date).AddMinutes(-8) } -MaxEvents 40 -ErrorAction Stop
+    $events | Where-Object { $_.Message -match "XSeller" } | Select-Object -First 8 | ForEach-Object {
+      $text = ($_.Message -replace "\s+", " ")
+      if ($text.Length -gt 400) { $text = $text.Substring(0, 400) }
+      Write-Smoke ("EVENT " + $_.TimeCreated + " " + $_.Id + " " + $text)
+    }
   } catch { Write-Smoke "Event log read failed: $($_.Exception.Message)" }
+}
 
-  Write-Smoke "$arch alive=$alive exit=$($proc.ExitCode) titles=$($titles -join ' | ')"
-  if (-not $alive) { throw "$arch X Seller exited before the main window stayed up. Exit=$($proc.ExitCode)" }
-  if (-not ($titles | Where-Object { $_ -like "*X Seller*" })) { throw "$arch X Seller process is running but no visible 'X Seller' window. Titles: $($titles -join ' | ')" }
+function Launch-And-Check([string]$arch) {
+  $exe = Join-Path $env:LOCALAPPDATA "XSeller\XSeller.exe"
+  $dll = Join-Path $env:LOCALAPPDATA "XSeller\shamm_crypto.dll"
+  if (!(Test-Path $exe)) { throw "$arch installed exe missing: $exe" }
+  if (!(Test-Path $dll)) { throw "$arch shamm_crypto.dll missing next to installed exe" }
+  Write-Smoke "Launching $arch $exe"
+  $env:XSELLER_SMOKE = "1"
+  $proc = Start-Process -FilePath $exe -WorkingDirectory (Split-Path $exe) -PassThru
+  $deadline = (Get-Date).AddSeconds(25)
+  $windows = @()
+  while ((Get-Date) -lt $deadline) {
+    Start-Sleep -Milliseconds 500
+    if ($proc.HasExited) { break }
+    $windows = @(Get-AppWindows $proc.Id)
+    if ($windows | Where-Object { $_.Title -eq "X Seller" }) { break }
+  }
+  $alive = -not $proc.HasExited
+  $main = $windows | Where-Object { $_.Title -eq "X Seller" } | Select-Object -First 1
+  $titles = @($windows | ForEach-Object { $_.Title })
+  $shot = Join-Path $OutDir ("window-" + $arch + ".png")
+  try { Save-Screenshot $shot $main } catch { Write-Smoke "Screenshot failed: $($_.Exception.Message)" }
+  Collect-Diagnostics $arch
+
+  $exitCode = $null
+  if ($proc.HasExited) { $exitCode = $proc.ExitCode }
+  Write-Smoke "$arch alive=$alive exit=$exitCode titles=$($titles -join ' | ')"
+  if (-not $alive) { throw "$arch X Seller exited before the main window stayed up. Exit=$exitCode" }
+  if (-not $main) { throw "$arch X Seller process is running but no visible 'X Seller' window. Titles: $($titles -join ' | ')" }
   Start-Sleep -Seconds 3
   if ($proc.HasExited) { throw "$arch X Seller window appeared and then the process exited." }
-  $titles2 = @(Get-AppWindows $proc.Id)
-  if (-not ($titles2 | Where-Object { $_ -like "*X Seller*" })) { throw "$arch X Seller window disappeared." }
+  $windows2 = @(Get-AppWindows $proc.Id)
+  if (-not ($windows2 | Where-Object { $_.Title -eq "X Seller" })) { throw "$arch X Seller window disappeared." }
   Write-Smoke "$arch main window stayed up"
   Stop-XSeller
 }
@@ -128,14 +184,22 @@ if (!(Test-Path $settings)) {
   Set-Content -Path $settings -Value '{"Version":1,"DashboardOpen":false,"FiltersVisible":true,"StatusBarVisible":true,"Filter":"Everything"}'
 }
 
-Stop-XSeller
-Install-Setup $X64Setup "x64"
-Launch-And-Check "x64"
-if (!(Test-Path $marker)) { throw "Smoke marker in Documents\XSeller was deleted." }
+try {
+  Stop-XSeller
+  Install-Setup $X64Setup "x64"
+  Launch-And-Check "x64"
+  if (!(Test-Path $marker)) { throw "Smoke marker in Documents\XSeller was deleted." }
 
-Stop-XSeller
-Install-Setup $X86Setup "x86"
-Launch-And-Check "x86"
-if (!(Test-Path $marker)) { throw "Smoke marker in Documents\XSeller was deleted after x86 install." }
+  Stop-XSeller
+  Install-Setup $X86Setup "x86"
+  Launch-And-Check "x86"
+  if (!(Test-Path $marker)) { throw "Smoke marker in Documents\XSeller was deleted after x86 install." }
 
-Write-Smoke "SMOKE PASS"
+  Write-Smoke "SMOKE PASS"
+  exit 0
+} catch {
+  Write-Smoke ("SMOKE FAIL: " + $_.Exception.Message)
+  try { Collect-Diagnostics "fail" } catch { }
+  Stop-XSeller
+  exit 1
+}

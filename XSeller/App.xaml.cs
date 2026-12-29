@@ -11,14 +11,17 @@ public partial class App : Application
         DispatcherUnhandledException += (_, args) =>
         {
             StartupLog.Write(args.Exception, "DispatcherUnhandledException");
-            try
+            if (Environment.GetEnvironmentVariable("XSELLER_SMOKE") != "1")
             {
-                MessageBox.Show(
-                    "X Seller hit an error and will keep running if it can.\n\n" + args.Exception.Message +
-                    "\n\nDetails were written to:\n" + StartupLog.PrimaryPath,
-                    "X Seller", MessageBoxButton.OK, MessageBoxImage.Error);
+                try
+                {
+                    MessageBox.Show(
+                        "X Seller hit an error.\n\n" + args.Exception.Message +
+                        "\n\nDetails were written to:\n" + StartupLog.PrimaryPath,
+                        "X Seller", MessageBoxButton.OK, MessageBoxImage.Error);
+                }
+                catch { }
             }
-            catch { }
             args.Handled = true;
         };
         AppDomain.CurrentDomain.UnhandledException += (_, args) =>
@@ -47,7 +50,8 @@ public partial class App : Application
         catch (Exception ex)
         {
             StartupLog.Write(ex, "Native crypto");
-            MessageBox.Show(ex.Message + "\n\nLog: " + StartupLog.PrimaryPath, "X Seller — crypto library missing", MessageBoxButton.OK, MessageBoxImage.Error);
+            if (Environment.GetEnvironmentVariable("XSELLER_SMOKE") != "1")
+                MessageBox.Show(ex.Message + "\n\nLog: " + StartupLog.PrimaryPath, "X Seller — crypto library missing", MessageBoxButton.OK, MessageBoxImage.Error);
             Shutdown(2);
             return;
         }

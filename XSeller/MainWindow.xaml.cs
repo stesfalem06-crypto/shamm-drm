@@ -52,6 +52,8 @@ public partial class MainWindow : Window
             throw;
         }
         StartupLog.Write("MainWindow XAML loaded");
+        try
+        {
         Accounts.Init(_ledger);
         BackupService.LogRestoreIfAny(_ledger);
         BackupService.StartPeriodic();
@@ -127,6 +129,24 @@ public partial class MainWindow : Window
             PersistUiSettings();
             _usbTimer?.Stop(); _mtp.Dispose(); _adb.Dispose(); _index.Dispose();
         };
+        StartupLog.Write("MainWindow constructor finished");
+        }
+        catch (Exception ex)
+        {
+            StartupLog.Write(ex, "MainWindow constructor");
+            if (Environment.GetEnvironmentVariable("XSELLER_SMOKE") != "1")
+            {
+                try
+                {
+                    MessageBox.Show(
+                        "X Seller could not finish starting.\n\n" + ex.Message +
+                        "\n\nDetails were written to:\n" + StartupLog.PrimaryPath,
+                        "X Seller", MessageBoxButton.OK, MessageBoxImage.Error);
+                }
+                catch { }
+            }
+            throw;
+        }
     }
 
     // ---------------------------------------------------------------- USB / WMI hints

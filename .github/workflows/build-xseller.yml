@@ -46,15 +46,26 @@ jobs:
         shell: cmd
 
       - name: Smoke test install and launch x64 and x86
+        timeout-minutes: 8
         shell: pwsh
         run: |
           $x64 = Get-ChildItem publish\installers\XSeller-Setup-x64-*.exe | Select-Object -First 1
           $x86 = Get-ChildItem publish\installers\XSeller-Setup-x86-*.exe | Select-Object -First 1
           if (-not $x64 -or -not $x86) { throw "Installers were not produced." }
-          powershell -NoProfile -ExecutionPolicy Bypass -File installer\smoke-launch.ps1 -X64Setup $x64.FullName -X86Setup $x86.FullName -OutDir publish\smoke
+          $out = Join-Path $env:RUNNER_TEMP "xseller-smoke"
+          pwsh -NoProfile -ExecutionPolicy Bypass -File installer\smoke-launch.ps1 -X64Setup $x64.FullName -X86Setup $x86.FullName -OutDir $out
           if ($LASTEXITCODE -ne 0) { throw "X Seller smoke launch failed." }
 
+      - name: Upload smoke logs and screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: XSeller-smoke
+          path: ${{ runner.temp }}/xseller-smoke
+          if-no-files-found: warn
+
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: XSeller-windows
           path: publish/
