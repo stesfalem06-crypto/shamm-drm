@@ -18,28 +18,25 @@ jobs:
         with:
           dotnet-version: "8.0.x"
 
-      - name: Publish win-x64
-        run: dotnet publish XSportOrganizer/XSportOrganizer/XSportOrganizer.csproj -c Release -r win-x64 --self-contained true -o publish/x64
-
-      - name: Stage release zip layout
+      - name: Stage sample folders
         shell: pwsh
         run: |
-          Copy-Item XSportOrganizer\Install-XSportOrganizer.bat publish\x64\Install-XSportOrganizer.bat
-          Copy-Item XSportOrganizer\README.md publish\x64\README.txt
-          Remove-Item publish\x64\*.pdb -ErrorAction SilentlyContinue
-          # windows-latest already uses D: as the workspace drive, so create the sample path there.
           New-Item -ItemType Directory -Force -Path "D:\Sport Videos" | Out-Null
-          Get-PSDrive -PSProvider FileSystem | Format-Table -AutoSize | Out-String | Write-Host
+          New-Item -ItemType Directory -Force -Path manual-capture\screenshots | Out-Null
 
-      - name: Launch app and capture screenshots
+      - name: Build capture-only harness
+        run: dotnet build manual-capture/XSportOrganizer.Capture/XSportOrganizer.Capture.csproj -c Release -r win-x64 --self-contained true
+
+      - name: Render real MainWindow states
         shell: pwsh
         env:
-          CAPTURE_EXE: ${{ github.workspace }}\publish\x64\XSportOrganizer.exe
-          CAPTURE_ZIPDIR: ${{ github.workspace }}\publish\x64
           CAPTURE_ROOT: D:\Sport Videos
           CAPTURE_OUT: ${{ github.workspace }}\manual-capture\screenshots
         run: |
-          pwsh -NoProfile -STA -ExecutionPolicy Bypass -File manual-capture\Capture-Manual.ps1
+          $exe = Get-ChildItem -Recurse manual-capture\XSportOrganizer.Capture\bin\Release -Filter XSportOrganizer.Capture.exe | Select-Object -First 1
+          if (-not $exe) { throw "Capture exe not found" }
+          & $exe.FullName
+          if ($LASTEXITCODE -ne 0) { throw "Capture harness failed with exit $LASTEXITCODE" }
 
       - name: Upload screenshots
         if: always()
@@ -47,3 +44,4 @@ jobs:
         with:
           name: xsport-manual-screenshots
           path: manual-capture/screenshots/
+          if-no-files-found: warn

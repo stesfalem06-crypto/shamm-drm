@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <DefineConstants>MANUAL_CAPTURE</DefineConstants>
+    <ApplicationManifest>..\..\XSportOrganizer\XSportOrganizer\app.manifest</ApplicationManifest>
+    <!-- Capture-only build. Never shipped. -->
+    <AssemblyName>XSportOrganizer.Capture</AssemblyName>
+    <StartupObject>XSportOrganizer.Capture.CaptureProgram</StartupObject>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\XSportOrganizer\XSportOrganizer.csproj" />
+    <PackageReference Include="System.Drawing.Common" Version="8.0.8" />
+  </ItemGroup>
+
+</Project>
