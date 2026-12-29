@@ -259,16 +259,28 @@ function Set-OutputPath($window, [string]$path) {
 
 function Handle-OpenFileDialog([string]$folder, [string[]]$files) {
     $dlg = $null
-    Wait-Until {
-        $script:dlgFound = $null
-        foreach ($title in @("Add sport videos", "Open")) {
-            $cond = New-Object System.Windows.Automation.PropertyCondition(
-                [System.Windows.Automation.AutomationElement]::NameProperty, $title)
-            $script:dlgFound = (Get-Desktop).FindFirst([System.Windows.Automation.TreeScope]::Children, $cond)
-            if ($script:dlgFound) { return $true }
-        }
-        return $false
-    } 15 "Add Files dialog"
+    try {
+        Wait-Until {
+            $script:dlgFound = $null
+            foreach ($title in @("Add sport videos", "Open")) {
+                $cond = New-Object System.Windows.Automation.PropertyCondition(
+                    [System.Windows.Automation.AutomationElement]::NameProperty, $title)
+                $script:dlgFound = (Get-Desktop).FindFirst([System.Windows.Automation.TreeScope]::Descendants, $cond)
+                if ($script:dlgFound) { return $true }
+            }
+            foreach ($w in Get-TopWindows) {
+                $n = $w.Current.Name
+                if ($n -like "*Add sport videos*" -or $n -eq "Open") {
+                    $script:dlgFound = $w
+                    return $true
+                }
+            }
+            return $false
+        } 15 "Add Files dialog"
+    } catch {
+        Dump-Windows
+        throw
+    }
     $dlg = $script:dlgFound
     Start-Sleep -Milliseconds 500
     Capture-Window $dlg (Join-Path $OutDir "05-add-files-dialog.png") @()
@@ -445,8 +457,16 @@ try {
     [NativeWin]::mouse_event([NativeWin]::MOUSEEVENTF_LEFTUP, 0, 0, 0, 0)
     $about = Find-WindowByName "About" 10
 }
+$closeBtn = $null
+$buttons = $about.FindAll([System.Windows.Automation.TreeScope]::Descendants,
+    (New-Object System.Windows.Automation.PropertyCondition(
+        [System.Windows.Automation.AutomationElement]::ControlTypeProperty,
+        [System.Windows.Automation.ControlType]::Button)))
+foreach ($b in $buttons) {
+    if ($b.Current.Name -eq "Close") { $closeBtn = $b; break }
+}
 Capture-Window $about (Join-Path $OutDir "04-about.png") @(
-    @{ Element = (Find-Descendant $about "Close"); Number = 1 }
+    @{ Element = $closeBtn; Number = 1 }
 )
 Invoke-Element (Find-Descendant $about "Close")
 Start-Sleep -Milliseconds 400
