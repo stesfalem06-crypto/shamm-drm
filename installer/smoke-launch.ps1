@@ -65,11 +65,29 @@ function Save-Screenshot([string]$path, $window) {
         $g.ReleaseHdc($hdc)
         $bmp.Save($path, [System.Drawing.Imaging.ImageFormat]::Png)
         $g.Dispose(); $bmp.Dispose()
-        return
+        # PrintWindow often returns a blank WPF client area. Fall back to a screen crop.
+        $check = [System.Drawing.Bitmap]::FromFile($path)
+        $sample = $check.GetPixel([Math]::Min(40, $check.Width - 1), [Math]::Min(80, $check.Height - 1))
+        $blank = $sample.R -gt 250 -and $sample.G -gt 250 -and $sample.B -gt 250
+        $check.Dispose()
+        if (-not $blank) { return }
       }
     }
   } catch {
     Write-Smoke "PrintWindow screenshot failed: $($_.Exception.Message)"
+  }
+  if ($window -and $window.Handle -ne [IntPtr]::Zero) {
+    $rect = New-Object SmokeWin+RECT
+    if ([SmokeWin]::GetWindowRect($window.Handle, [ref]$rect)) {
+      $w = [Math]::Max(1, $rect.Right - $rect.Left)
+      $h = [Math]::Max(1, $rect.Bottom - $rect.Top)
+      $bmp = New-Object System.Drawing.Bitmap $w, $h
+      $g = [System.Drawing.Graphics]::FromImage($bmp)
+      $g.CopyFromScreen($rect.Left, $rect.Top, 0, 0, (New-Object System.Drawing.Size $w, $h))
+      $bmp.Save($path, [System.Drawing.Imaging.ImageFormat]::Png)
+      $g.Dispose(); $bmp.Dispose()
+      return
+    }
   }
   $bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
   $bmp = New-Object System.Drawing.Bitmap $bounds.Width, $bounds.Height
@@ -158,7 +176,6 @@ function Launch-And-Check([string]$arch) {
   $main = $windows | Where-Object { $_.Title -eq "X Seller" } | Select-Object -First 1
   $titles = @($windows | ForEach-Object { $_.Title })
   $shot = Join-Path $OutDir ("window-" + $arch + ".png")
-  try { Save-Screenshot $shot $main } catch { Write-Smoke "Screenshot failed: $($_.Exception.Message)" }
   Collect-Diagnostics $arch
 
   $exitCode = $null
@@ -166,6 +183,11 @@ function Launch-And-Check([string]$arch) {
   Write-Smoke "$arch alive=$alive exit=$exitCode titles=$($titles -join ' | ')"
   if (-not $alive) { throw "$arch X Seller exited before the main window stayed up. Exit=$exitCode" }
   if (-not $main) { throw "$arch X Seller process is running but no visible 'X Seller' window. Titles: $($titles -join ' | ')" }
+  # Give WPF time to paint before the screenshot. An immediate PrintWindow can be blank.
+  Start-Sleep -Seconds 2
+  $windows = @(Get-AppWindows $proc.Id)
+  $main = $windows | Where-Object { $_.Title -eq "X Seller" } | Select-Object -First 1
+  try { Save-Screenshot $shot $main } catch { Write-Smoke "Screenshot failed: $($_.Exception.Message)" }
   Start-Sleep -Seconds 3
   if ($proc.HasExited) { throw "$arch X Seller window appeared and then the process exited." }
   $windows2 = @(Get-AppWindows $proc.Id)
