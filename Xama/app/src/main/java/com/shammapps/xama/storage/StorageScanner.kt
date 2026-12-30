@@ -32,7 +32,7 @@ class StorageScanner(private val context: Context) {
     private data class FileEntry(val name: String, val size: Long, val mtime: Long)
 
     companion object {
-        private const val CACHE_FILE = "storage_scan_cache.json"
+        private const val CACHE_FILE = "storage_scan_cache_v2.json"
         private val lock = Any()
         @Volatile private var memCache: HashMap<String, DirEntry>? = null
 

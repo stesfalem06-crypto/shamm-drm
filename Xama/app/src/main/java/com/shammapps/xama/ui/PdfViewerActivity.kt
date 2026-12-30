@@ -107,16 +107,20 @@ class PdfViewerActivity : AppCompatActivity() {
 
     /** Decrypts into an anonymous fd and opens PdfRenderer on it. Runs on [io]. */
     private fun open(id: String, ivBase64: String): Boolean {
-        val resolved = ShammKeyResolver(this).resolve(id, ivBase64) ?: return false
+        val cached = com.shammapps.xama.data.LibraryCache.items.firstOrNull { it.id == id }
+        val resolved = ShammKeyResolver(this).resolve(id, ivBase64, cached?.filePath.orEmpty(), cached?.contentUri) ?: return false
         contentKey = resolved.contentKey
         val fd = createPrivateFd()
         try {
-            FileInputStream(resolved.videoFile).use { input ->
+            val input = if (resolved.videoFile.canRead()) FileInputStream(resolved.videoFile)
+                else contentResolver.openInputStream(android.net.Uri.parse(resolved.contentUri ?: return false))
+                    ?: return false
+            input.use { source ->
                 FileOutputStream(fd.fileDescriptor).use { out ->
                     val buf = ByteArray(CHUNK)
                     var offset = 0L
                     while (true) {
-                        val n = input.read(buf)
+                        val n = source.read(buf)
                         if (n <= 0) break
                         val rc = NativeCrypto.shamm_ctr_crypt(
                             resolved.contentKey, NativeCrypto.KEY_LEN,

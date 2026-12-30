@@ -7,16 +7,22 @@ import java.io.File
 
 class ShammKeyResolver(private val context: Context) {
 
-    data class ResolvedVideo(val videoFile: File, val contentKey: ByteArray, val iv: ByteArray)
+    data class ResolvedVideo(
+        val videoFile: File,
+        val contentKey: ByteArray,
+        val iv: ByteArray,
+        val contentUri: String? = null,
+    )
 
-    fun resolve(videoId: String, ivBase64: String): ResolvedVideo? {
-        val dirs = incomingDirs(context)
-        val videoFile = dirs.map { File(it, "$videoId.shammvid") }.firstOrNull { it.exists() } ?: return null
-        val keyFile = dirs.map { File(it, "$videoId.shammkey") }.firstOrNull { it.exists() }
-            ?: File(videoFile.parentFile, "$videoId.shammkey")
-        if (!keyFile.exists()) return null
-
-        val fileBytes = keyFile.readBytes()
+    fun resolve(videoId: String, ivBase64: String, hintPath: String = "", contentUri: String? = null): ResolvedVideo? {
+        val located = locate(videoId, hintPath, contentUri) ?: return null
+        val videoFile = located.first
+        val keyFile = located.second
+        if (!keyFile.exists() && located.third == null) return null
+        val fileBytes = when {
+            keyFile.exists() -> keyFile.readBytes()
+            else -> readUri(located.third!!) ?: return null
+        }
         val fingerprint = DeviceFingerprint.compute(context)
         // docs/FAMILY_GROUP.md: v1 = raw 60-byte wrap; v2 "SHK2" = per-device wraps, pick ours (fail closed).
         val wrapped = selectWrap(fileBytes, fingerprint) ?: return null
@@ -40,8 +46,88 @@ class ShammKeyResolver(private val context: Context) {
             return null
         }
 
-        val iv = android.util.Base64.decode(ivBase64, android.util.Base64.DEFAULT)
-        return ResolvedVideo(videoFile, contentKey, iv)
+        val ivText = ivBase64.ifBlank { readMetaIv(videoFile, videoId) }
+        if (ivText.isBlank()) return null
+        val iv = android.util.Base64.decode(ivText, android.util.Base64.DEFAULT)
+        return ResolvedVideo(videoFile, contentKey, iv, contentUri)
+    }
+
+    private fun locate(videoId: String, hintPath: String, contentUri: String?): Triple<File, File, String?>? {
+        val dirs = ArrayList<File>()
+        if (hintPath.isNotBlank()) File(hintPath).parentFile?.let { dirs.add(it) }
+        com.shammapps.xama.data.LibraryCache.items.firstOrNull { it.id == videoId && it.filePath.isNotBlank() }
+            ?.filePath?.let { File(it).parentFile?.let { parent -> dirs.add(parent) } }
+        dirs.addAll(incomingDirs(context))
+        for (dir in dirs.distinctBy { it.absolutePath }) {
+            val video = File(dir, "$videoId.shammvid")
+            val key = File(dir, "$videoId.shammkey")
+            if (video.exists() && key.exists()) return Triple(video, key, contentUri)
+        }
+        if (hintPath.isNotBlank() && File(hintPath).exists()) {
+            val key = File(File(hintPath).parentFile, "$videoId.shammkey")
+            if (key.exists()) return Triple(File(hintPath), key, contentUri)
+        }
+        if (!contentUri.isNullOrBlank()) {
+            val cached = File(context.cacheDir, "pkg-$videoId")
+            cached.mkdirs()
+            val video = File(cached, "$videoId.shammvid")
+            val key = File(cached, "$videoId.shammkey")
+            if (!video.exists() || video.length() == 0L) copyUri(contentUri, video)
+            val keyUri = sidecarUri(contentUri, "$videoId.shammkey")
+            if (keyUri != null) copyUri(keyUri, key)
+            if (video.exists() && key.exists()) return Triple(video, key, contentUri)
+        }
+        return null
+    }
+
+    private fun readMetaIv(videoFile: File, videoId: String): String {
+        val meta = File(videoFile.parentFile, "$videoId.shammmeta")
+        if (!meta.isFile) return ""
+        return try {
+            org.json.JSONObject(meta.readText()).optString("IvBase64")
+        } catch (_: Exception) {
+            ""
+        }
+    }
+
+    private fun sidecarUri(videoUri: String, name: String): String? {
+        return try {
+            val uri = android.net.Uri.parse(videoUri)
+            val projection = arrayOf(android.provider.MediaStore.MediaColumns.RELATIVE_PATH, android.provider.MediaStore.MediaColumns.VOLUME_NAME)
+            context.contentResolver.query(uri, projection, null, null, null)?.use { c ->
+                if (!c.moveToFirst()) return null
+                val rel = c.getString(0) ?: return null
+                val vol = c.getString(1) ?: "external"
+                val collection = android.provider.MediaStore.Files.getContentUri(vol)
+                context.contentResolver.query(
+                    collection,
+                    arrayOf(android.provider.MediaStore.MediaColumns._ID),
+                    "${android.provider.MediaStore.MediaColumns.RELATIVE_PATH}=? AND ${android.provider.MediaStore.MediaColumns.DISPLAY_NAME}=?",
+                    arrayOf(rel, name),
+                    null,
+                )?.use { found ->
+                    if (!found.moveToFirst()) null
+                    else android.content.ContentUris.withAppendedId(collection, found.getLong(0)).toString()
+                }
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun copyUri(uri: String, dest: File) {
+        try {
+            context.contentResolver.openInputStream(android.net.Uri.parse(uri))?.use { input ->
+                dest.outputStream().use { output -> input.copyTo(output) }
+            }
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun readUri(uri: String): ByteArray? = try {
+        context.contentResolver.openInputStream(android.net.Uri.parse(uri))?.use { it.readBytes() }
+    } catch (_: Exception) {
+        null
     }
 
     companion object {

@@ -419,16 +419,18 @@ class ReelsAdapter(
                     releasePlayerOnly(holder)
                     return
                 }
-                val resolved = keyResolver.resolve(video.id, video.ivBase64 ?: "")
+                val resolved = keyResolver.resolve(video.id, video.ivBase64 ?: "", video.filePath, video.contentUri)
                 if (resolved == null) {
                     holder.titleText.text = "${video.title}  ·  not licensed"
                     releasePlayerOnly(holder)
                     return
                 }
                 holder.contentKey = resolved.contentKey
-                val factory = DataSource.Factory { ShammDataSource(resolved.contentKey, resolved.iv) }
+                val factory = DataSource.Factory { ShammDataSource(resolved.contentKey, resolved.iv, ctx) }
+                val playUri = if (resolved.videoFile.canRead()) Uri.fromFile(resolved.videoFile)
+                    else Uri.parse(resolved.contentUri ?: Uri.fromFile(resolved.videoFile).toString())
                 val mediaSource = ProgressiveMediaSource.Factory(factory)
-                    .createMediaSource(MediaItem.fromUri(Uri.fromFile(resolved.videoFile)))
+                    .createMediaSource(MediaItem.fromUri(playUri))
                 exo.setMediaSource(mediaSource)
             } else {
                 val uri = when {

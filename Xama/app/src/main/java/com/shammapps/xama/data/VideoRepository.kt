@@ -43,6 +43,7 @@ class VideoRepository(private val context: Context) {
                 loadMediaStoreFiles(),
                 loadAppPlain(),
                 loadXamaPublicFolders(),
+                ProtectedLibrary.loadIndexed(context),
             ),
         )
     }
@@ -76,7 +77,9 @@ class VideoRepository(private val context: Context) {
                 val key = v.contentUri ?: v.filePath.ifEmpty { v.id }
                 if (!seen.add(key)) continue
                 if (v.filePath.isNotEmpty() && !seen.add("path:" + v.filePath)) continue
-                if (!v.isEncrypted) {
+                if (v.isEncrypted) {
+                    if (!fileKeys.add("enc:" + v.id)) continue
+                } else {
                     val fk = fileKey(v)
                     if (fk != null && !fileKeys.add(fk)) continue
                 }
@@ -216,8 +219,8 @@ class VideoRepository(private val context: Context) {
      * volume (internal storage, SD card, USB), including hidden folders and
      * Android/media. Android/data is only readable on Android 10 and older. Results
      * are cached per directory, so repeat scans only re-list folders that changed.
-     * Protected packages found on the way are imported (moved) into the private
-     * incoming folder.
+     * Complete protected packages found on the way stay in the folder where they
+     * landed and play from there. Incoming drop folders are still imported.
      */
     fun walkStorage(full: Boolean, maxFiles: Int = 200_000): List<LocalVideo> {
         val scanner = com.shammapps.xama.storage.StorageScanner(context)
@@ -225,14 +228,12 @@ class VideoRepository(private val context: Context) {
         if (full) roots.addAll(XamaStorage.storageRoots(context))
         val found = scanner.walk(roots, { name ->
             val ext = name.substringAfterLast('.', "").lowercase()
-            ext in VIDEO_EXTS || ext in AUDIO_EXTS || ext == "shammmeta"
+            ext in VIDEO_EXTS || ext in AUDIO_EXTS || LibraryPaths.isProtectedSidecar(name)
         }, maxFiles = maxFiles)
-        val metas = found.filter { it.file.extension.equals("shammmeta", true) }.map { it.file }
-        if (metas.isNotEmpty()) {
-            XamaStorage.importPackages(context, metas)
-        }
+        val protectedFiles = found.filter { LibraryPaths.isProtectedSidecar(it.file.name) }.map { it.file }
+        val protected = ProtectedLibrary.fromWalk(context, protectedFiles)
         val primary = XamaStorage.root().absolutePath
-        return found.filter { !it.file.extension.equals("shammmeta", true) }.map { f ->
+        val plain = found.filter { !LibraryPaths.isProtectedSidecar(it.file.name) }.map { f ->
             val path = f.file.absolutePath
             val parent = f.file.parentFile?.name.orEmpty()
             val grouped = f.folderLabel.ifBlank { parent }.ifBlank { "Other" }
@@ -251,6 +252,7 @@ class VideoRepository(private val context: Context) {
                 dateAddedSec = f.mtime / 1000,
             )
         }
+        return plain + protected
     }
 
     /** MediaStore scan of every mounted volume (internal + SD card + USB). */

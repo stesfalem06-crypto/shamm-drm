@@ -324,6 +324,7 @@ class MainActivity : AppCompatActivity() {
     override fun onStart() {
         super.onStart()
         connectMiniPlayer()
+        watchLibraryChanges()
     }
 
     override fun onResume() {
@@ -348,6 +349,8 @@ class MainActivity : AppCompatActivity() {
     override fun onStop() {
         super.onStop()
         releaseMiniPlayer()
+        libraryObserver?.let { runCatching { contentResolver.unregisterContentObserver(it) } }
+        libraryObserver = null
     }
 
     override fun onDestroy() {
@@ -357,6 +360,27 @@ class MainActivity : AppCompatActivity() {
     }
 
     // ---------------------------------------------------------------- loading
+
+    private var libraryObserver: android.database.ContentObserver? = null
+
+    /** Newly copied videos, including .shammvid packages, refresh the library without a manual hunt. */
+    private fun watchLibraryChanges() {
+        if (libraryObserver != null) return
+        val observer = object : android.database.ContentObserver(handler) {
+            override fun onChange(selfChange: Boolean) {
+                handler.removeCallbacks(libraryRefresh)
+                handler.postDelayed(libraryRefresh, 700)
+            }
+        }
+        runCatching {
+            contentResolver.registerContentObserver(android.provider.MediaStore.Files.getContentUri("external"), true, observer)
+            libraryObserver = observer
+        }
+    }
+
+    private val libraryRefresh = Runnable {
+        if (!isFinishing && !isDestroyed && hasLoadedOnce) reloadAsync(force = false)
+    }
 
     private fun startScan() {
         if (scanStarted) return

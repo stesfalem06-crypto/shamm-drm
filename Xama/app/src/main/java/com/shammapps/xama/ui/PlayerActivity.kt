@@ -691,8 +691,8 @@ class PlayerActivity : AppCompatActivity() {
             .setBufferDurationsMs(
                 if (lowRam) 8_000 else 15_000,
                 if (lowRam) 25_000 else 50_000,
-                1_000,
-                2_000,
+                750,
+                1_500,
             )
             .setTargetBufferBytes(if (lowRam) 2 * 1024 * 1024 else 4 * 1024 * 1024)
             .build()
@@ -757,7 +757,7 @@ class PlayerActivity : AppCompatActivity() {
                 showErrorMessage("Protected video", "This device can't play protected videos.")
                 return
             }
-            val resolved = ShammKeyResolver(this).resolve(item.id, item.ivBase64 ?: "")
+            val resolved = ShammKeyResolver(this).resolve(item.id, item.ivBase64 ?: "", item.filePath, item.contentUri)
             if (resolved == null) {
                 if (initial) {
                     Toast.makeText(this, "This video isn't licensed for this device.", Toast.LENGTH_LONG).show()
@@ -768,13 +768,18 @@ class PlayerActivity : AppCompatActivity() {
                 return
             }
             contentKey = resolved.contentKey
-            val factory = DataSource.Factory { ShammDataSource(resolved.contentKey, resolved.iv) }
+            val factory = DataSource.Factory { ShammDataSource(resolved.contentKey, resolved.iv, this) }
             // Embedded subtitle tracks are parsed during extraction so they can be selected
             // (same behaviour DefaultMediaSourceFactory applies to plain files).
             @Suppress("DEPRECATION")
             val extractors = DefaultExtractorsFactory().setTextTrackTranscodingEnabled(true)
+            val playUri = when {
+                resolved.videoFile.canRead() -> Uri.fromFile(resolved.videoFile)
+                !resolved.contentUri.isNullOrBlank() -> Uri.parse(resolved.contentUri)
+                else -> Uri.fromFile(resolved.videoFile)
+            }
             ProgressiveMediaSource.Factory(factory, extractors)
-                .createMediaSource(MediaItem.fromUri(Uri.fromFile(resolved.videoFile)))
+                .createMediaSource(MediaItem.fromUri(playUri))
         } else {
             val uri = when {
                 !item.contentUri.isNullOrBlank() -> Uri.parse(item.contentUri)
