@@ -15,13 +15,16 @@
             <MenuItem Header="_File">
                 <MenuItem Header="_New Window" InputGestureText="Ctrl+N" Click="MenuNewWindow_Click"/>
                 <MenuItem Header="_Open File List…" InputGestureText="Ctrl+O" Click="MenuOpenFileList_Click"/>
+                <MenuItem Header="_Close File List" Click="MenuCloseFileList_Click"/>
                 <MenuItem Header="_Close" InputGestureText="Ctrl+W" Click="MenuExit_Click"/>
                 <Separator/>
                 <MenuItem Header="_Export…" InputGestureText="Ctrl+S" Click="MenuExport_Click"/>
+                <MenuItem Header="_Print…" InputGestureText="Ctrl+P" Click="MenuPrint_Click"/>
                 <Separator/>
                 <MenuItem Header="E_xit" InputGestureText="Ctrl+Q" Click="MenuExit_Click"/>
             </MenuItem>
             <MenuItem Header="_Edit">
+                <MenuItem Header="_Undo" InputGestureText="Ctrl+Z" Click="MenuUndo_Click"/>
                 <MenuItem Header="Cu_t" InputGestureText="Ctrl+X" Click="MenuCut_Click"/>
                 <MenuItem Header="_Copy" InputGestureText="Ctrl+C" Click="MenuCopy_Click"/>
                 <MenuItem Header="_Paste" InputGestureText="Ctrl+V" Click="MenuPaste_Click"/>
@@ -35,6 +38,16 @@
                 <MenuItem Header="Copy Full Path and _Name" InputGestureText="Ctrl+Shift+C" Click="MenuCopyPath_Click"/>
             </MenuItem>
             <MenuItem Header="_View">
+                <MenuItem x:Name="ViewDetailsMenu" Header="_Details" IsCheckable="True" IsChecked="True" Click="ViewDetails_Click"/>
+                <MenuItem x:Name="ViewThumbMenu" Header="_Thumbnails" IsCheckable="True" Click="ViewThumb_Click"/>
+                <MenuItem Header="_Zoom In" InputGestureText="Ctrl+Add" Click="ZoomIn_Click"/>
+                <MenuItem Header="Zoom _Out" InputGestureText="Ctrl+Subtract" Click="ZoomOut_Click"/>
+                <MenuItem Header="Window Si_ze">
+                    <MenuItem Header="_Small" Click="WindowSmall_Click"/>
+                    <MenuItem Header="_Medium" Click="WindowMedium_Click"/>
+                    <MenuItem Header="_Large" Click="WindowLarge_Click"/>
+                </MenuItem>
+                <MenuItem Header="_Go To…" InputGestureText="Ctrl+G" Click="MenuGoTo_Click"/>
                 <MenuItem x:Name="ViewFiltersMenu" Header="_Filters" IsCheckable="True" IsChecked="True" Click="ViewFilters_Click"/>
                 <MenuItem x:Name="ViewPreviewMenu" Header="_Preview" InputGestureText="Alt+P" IsCheckable="True" Click="ViewPreview_Click"/>
                 <MenuItem x:Name="ViewStatusMenu" Header="_Status Bar" IsCheckable="True" IsChecked="True" Click="ViewStatus_Click"/>
@@ -60,6 +73,7 @@
                 <MenuItem x:Name="MatchPathMenu" Header="Match _Path" InputGestureText="Ctrl+U" IsCheckable="True" Click="SearchOption_Click"/>
                 <MenuItem x:Name="MatchDiacriticsMenu" Header="Match _Diacritics" InputGestureText="Ctrl+M" IsCheckable="True" Click="SearchOption_Click"/>
                 <MenuItem x:Name="EnableRegexMenu" Header="Enable _Regex" InputGestureText="Ctrl+R" IsCheckable="True" Click="SearchOption_Click"/>
+                <MenuItem x:Name="SearchHistoryMenu" Header="Search _History"/>
                 <Separator/>
                 <MenuItem x:Name="FilterEverythingMenu" Header="_Everything" IsCheckable="True" IsChecked="True" Click="FilterPreset_Click" Tag="Everything"/>
                 <MenuItem x:Name="FilterVideoMenu" Header="_Video" IsCheckable="True" Click="FilterPreset_Click" Tag="Video"/>
@@ -75,12 +89,7 @@
                 <Separator/>
             </MenuItem>
             <MenuItem Header="_Tools">
-                <MenuItem Header="Send to _Phone" InputGestureText="F9" Click="MenuSend_Click"/>
-                <MenuItem Header="_Sync Trailers &amp; Sport Pack" Click="MenuSyncPacks_Click"/>
-                <MenuItem Header="Sync _Ratings &amp; Feedback" Click="MenuSyncFeedback_Click"/>
-                <MenuItem Header="_Backup Database" Click="MenuBackup_Click"/>
-                <Separator/>
-                <MenuItem Header="_Options…" InputGestureText="Ctrl+P" Click="MenuOptions_Click"/>
+                <MenuItem Header="_Options…" InputGestureText="Ctrl+Shift+P" Click="MenuOptions_Click"/>
             </MenuItem>
             <MenuItem Header="_Help">
                 <MenuItem Header="X Seller _Help" InputGestureText="F1" Click="MenuHelp_Click"/>
@@ -144,14 +153,18 @@
         <TextBlock x:Name="DeviceBanner" DockPanel.Dock="Bottom" TextWrapping="Wrap"
                    Foreground="#0078D4" FontSize="12" Margin="6,2" Visibility="Collapsed"/>
 
-        <Border x:Name="PhonePanel" DockPanel.Dock="Bottom" Background="#F7F7F7" BorderBrush="#D0D0D0" BorderThickness="0,1,0,0" Padding="8" Visibility="Collapsed" Height="250">
+        <Border x:Name="PhonePanel" DockPanel.Dock="Bottom" Background="#F7F7F7" BorderBrush="#D0D0D0" BorderThickness="0,1,0,0" Padding="6" Visibility="Collapsed" Height="210">
                 <DockPanel x:Name="PhoneDock" SizeChanged="PhoneDock_SizeChanged">
-                    <StackPanel DockPanel.Dock="Top" Margin="0,0,0,6">
-                        <TextBlock Text="Encrypted transfers" FontWeight="SemiBold"/>
-                        <TextBlock x:Name="TransferTotalText" Text="All time: 0" FontSize="16" FontWeight="Bold"/>
-                        <TextBlock x:Name="TransferTodayText" Text="Today: 0" FontSize="13"/>
-                        <TextBlock x:Name="TransferPerFileText" Text="No encrypted transfers yet." TextWrapping="Wrap" Foreground="#333" MaxHeight="36"/>
-                    </StackPanel>
+                    <Border DockPanel.Dock="Top" Background="White" BorderBrush="#D0D0D0" BorderThickness="1" Padding="8,4" Margin="0,0,0,6">
+                        <StackPanel>
+                            <TextBlock Text="Encrypted transfers" FontWeight="SemiBold"/>
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock x:Name="TransferTotalText" Text="All time: 0" FontSize="18" FontWeight="Bold" Margin="0,0,18,0"/>
+                                <TextBlock x:Name="TransferTodayText" Text="Today: 0" FontSize="18" FontWeight="Bold"/>
+                            </StackPanel>
+                            <TextBlock x:Name="TransferPerFileText" Text="No encrypted transfers yet." TextWrapping="Wrap" Foreground="#333" MaxHeight="32"/>
+                        </StackPanel>
+                    </Border>
                     <Grid DockPanel.Dock="Top" Margin="0,0,0,4">
                         <TextBlock Text="Shop Dashboard" FontWeight="SemiBold" VerticalAlignment="Center"/>
                         <TextBlock HorizontalAlignment="Right" FontSize="12" Cursor="Hand" VerticalAlignment="Center"

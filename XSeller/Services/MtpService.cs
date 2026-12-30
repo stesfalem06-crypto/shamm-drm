@@ -66,42 +66,27 @@ public sealed class MtpService : IDisposable
 
     public bool IsReady(string id) => _last.Any(p => p.Id == id && p.StorageReady);
 
-    /// <summary>True when the phone holds this package at the staged byte sizes.</summary>
-    public bool PackageMatches(string id, PhoneArrival.Expectation expect) =>
-        WithDevice(id, (dev, root) => FindPackage(dev, root, expect, 0));
-
-    private static bool FindPackage(MediaDevice dev, string dir, PhoneArrival.Expectation expect, int depth)
-    {
-        if (depth > 8) return false;
-        var vidName = expect.VideoId + ".shammvid";
-        try
+    /// <summary>Check one known folder only. Does not walk the phone.</summary>
+    public bool PackageInFolder(string id, string relativeFolder, string videoId, long vidSize, long keySize, long metaSize) =>
+        WithDevice(id, (dev, root) =>
         {
-            foreach (var file in dev.GetFiles(dir) ?? Array.Empty<string>())
-            {
-                if (!file.EndsWith(vidName, StringComparison.OrdinalIgnoreCase)) continue;
-                var parent = file[..^vidName.Length].TrimEnd('\\');
-                if (RemoteSize(dev, file) != expect.VidSize) continue;
-                if (RemoteSize(dev, parent + "\\" + expect.VideoId + ".shammkey") != expect.KeySize) continue;
-                if (RemoteSize(dev, parent + "\\" + expect.VideoId + ".shammmeta") != expect.MetaSize) continue;
-                return true;
-            }
-        }
-        catch { }
+            var dir = Join(root, relativeFolder);
+            var vid = dir.TrimEnd('\\') + "\\" + videoId + ".shammvid";
+            if (RemoteSize(dev, vid) != vidSize) return false;
+            if (RemoteSize(dev, dir.TrimEnd('\\') + "\\" + videoId + ".shammkey") != keySize) return false;
+            if (RemoteSize(dev, dir.TrimEnd('\\') + "\\" + videoId + ".shammmeta") != metaSize) return false;
+            return true;
+        });
 
-        try
+    public byte[]? TryReadSmallFile(string id, string relativeFolder, string fileName) =>
+        WithDevice(id, (dev, root) =>
         {
-            foreach (var child in dev.GetDirectories(dir) ?? Array.Empty<string>())
-            {
-                var name = child.TrimEnd('\\');
-                var slash = name.LastIndexOf('\\');
-                var leaf = slash >= 0 ? name[(slash + 1)..] : name;
-                if (leaf.Equals("Android", StringComparison.OrdinalIgnoreCase) && depth > 0) continue;
-                if (FindPackage(dev, child, expect, depth + 1)) return true;
-            }
-        }
-        catch { }
-        return false;
-    }
+            var path = Join(root, relativeFolder).TrimEnd('\\') + "\\" + fileName;
+            if (!dev.FileExists(path)) return null;
+            using var ms = new MemoryStream();
+            dev.DownloadFile(path, ms);
+            return ms.Length is > 0 and < 4096 ? ms.ToArray() : null;
+        });
 
     private static long RemoteSize(MediaDevice dev, string path)
     {

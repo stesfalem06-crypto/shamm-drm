@@ -100,7 +100,8 @@ public partial class MainWindow : Window
             RefreshDebt();
             ApplyDashboard(_ui.DashboardOpen, persist: false);
             RefreshTransferCounts();
-            DropStaging.CleanupOld(TimeSpan.FromHours(6));
+            DropStaging.CleanupUnwatched(_pendingArrivals.Where(p => !p.Counted).Select(p => p.StageDir));
+            if (_pendingArrivals.Any(p => !p.Counted)) EnsureArrivalPoller();
         }
         catch (Exception ex) { StartupLog.Write(ex, "MainWindow settings"); }
 
@@ -263,7 +264,7 @@ public partial class MainWindow : Window
     {
         var on = ScanEverythingCheck.IsChecked == true;
         _index.ScanEverything = on;
-        if (on) foreach (var d in FixedDrives()) _index.AddRoot(d);
+        if (on) foreach (var d in ShopDrives()) _index.AddRoot(d);
         LibraryRootsStore.SaveScanEverything(on, _index.Roots);
         RefreshRootsList();
         StatusText.Text = on
@@ -293,17 +294,17 @@ public partial class MainWindow : Window
         var roots = _index.Roots.ToList();
         if (RootsList.Items.Count != roots.Count || !roots.SequenceEqual(RootsList.Items.Cast<object>().Select(o => o?.ToString() ?? "")))
             RootsList.ItemsSource = roots;
-        var fixedDrives = FixedDrives();
+        var fixedDrives = ShopDrives();
         AllDrivesCheck.IsChecked = fixedDrives.Count > 0 &&
             fixedDrives.All(d => roots.Any(r => string.Equals(r, d, StringComparison.OrdinalIgnoreCase)));
     }
 
-    private static List<string> FixedDrives()
+    private static List<string> ShopDrives()
     {
         try
         {
             return DriveInfo.GetDrives()
-                .Where(d => d.DriveType == DriveType.Fixed && d.IsReady)
+                .Where(d => d.IsReady && d.DriveType is DriveType.Fixed or DriveType.Removable)
                 .Select(d => d.RootDirectory.FullName)
                 .ToList();
         }
@@ -313,7 +314,7 @@ public partial class MainWindow : Window
     private void AllDrives_Click(object sender, RoutedEventArgs e)
     {
         var on = AllDrivesCheck.IsChecked == true;
-        foreach (var d in FixedDrives())
+        foreach (var d in ShopDrives())
         {
             if (on) _index.AddRoot(d);
             else _index.RemoveRoot(d);
@@ -321,7 +322,7 @@ public partial class MainWindow : Window
         PersistRoots();
         RefreshRootsList();
         StatusText.Text = on
-            ? "Indexing all fixed drives in the background — results appear as they are found."
+            ? "Indexing fixed and removable drives in the background — results appear as they are found."
             : "Stopped indexing whole drives.";
     }
 
@@ -378,8 +379,11 @@ public partial class MainWindow : Window
         if (!_windowReady) return;
         SearchPlaceholder.Visibility = string.IsNullOrEmpty(SearchBox.Text)
             ? Visibility.Visible : Visibility.Collapsed;
-        // Instant Everything-style search: cancel the previous query and run immediately.
-        ApplySearch();
+        _searchDebounce ??= new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(40) };
+        _searchDebounce.Stop();
+        _searchDebounce.Tick -= SearchDebounce_Tick;
+        _searchDebounce.Tick += SearchDebounce_Tick;
+        _searchDebounce.Start();
     }
 
     // ---------------------------------------------------------------- responsive layout
@@ -439,6 +443,14 @@ public partial class MainWindow : Window
         }
     }
 
+    private System.Windows.Threading.DispatcherTimer? _searchDebounce;
+
+    private void SearchDebounce_Tick(object? sender, EventArgs e)
+    {
+        _searchDebounce?.Stop();
+        ApplySearch();
+    }
+
     private Func<LibraryItem, bool>? CurrentFilter() => _filter switch
     {
         FilterKind.Protected => i => !i.IsFolder && (i.Kind == MediaKind.Protected || i.IsEncrypted),
@@ -488,6 +500,11 @@ public partial class MainWindow : Window
         LibraryEmpty.Visibility = results.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         UpdateStatusCounts(results);
         SearchFlagsText.Text = _searchOpt.StatusFlags(FilterLabel(_filter));
+        RememberSearch(q);
+        if (Environment.GetEnvironmentVariable("XSELLER_SMOKE") == "1")
+        {
+            try { File.AppendAllText(Path.Combine(FirstRunBootstrap.DocsRoot, "search-timing.txt"), $"{sw.Elapsed.TotalMilliseconds:F1} ms  hits={results.Count}  q={q}{Environment.NewLine}"); } catch { }
+        }
         if (!_sending && StatusText.Text.StartsWith("Loading index"))
             StatusText.Text = _index.IsScanning ? "Loading index… type to search instantly." : $"Indexed {_index.Count:N0} items.";
     }

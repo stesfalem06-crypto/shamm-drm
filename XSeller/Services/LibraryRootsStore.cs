@@ -10,7 +10,7 @@ namespace XSeller.Services;
 /// </summary>
 public static class LibraryRootsStore
 {
-    public const int CurrentVersion = 2;
+    public const int CurrentVersion = 3;
 
     public static string StorePath => Path.Combine(FirstRunBootstrap.DocsRoot, "library-roots.json");
 
@@ -81,7 +81,8 @@ public static class LibraryRootsStore
         {
             foreach (var drive in DriveInfo.GetDrives())
             {
-                if (drive.DriveType != DriveType.Fixed || !drive.IsReady) continue;
+                if (!drive.IsReady) continue;
+                if (drive.DriveType is not (DriveType.Fixed or DriveType.Removable)) continue;
                 AddIfPresent(drive.RootDirectory.FullName);
             }
         }
@@ -115,8 +116,9 @@ public static class LibraryRootsStore
                 return seeded;
             }
             var roots = Normalize(doc.Roots);
-            // 0.5.3: existing shops only indexed a few user folders. Add fixed drives once.
-            if (doc.Version < 2)
+            // 0.5.3: shops upgrading from 0.5.2 keep saved folders. Add every ready
+            // fixed and removable drive once, including disks that hold the movies.
+            if (doc.Version < CurrentVersion)
             {
                 foreach (var drive in DefaultRoots())
                     if (!roots.Any(r => string.Equals(r, drive, StringComparison.OrdinalIgnoreCase)))

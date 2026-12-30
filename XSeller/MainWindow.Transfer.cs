@@ -29,7 +29,12 @@ public partial class MainWindow
         public List<LibraryItem> Encrypted = new();
         public BoundPhone? Phone;
         public string? StageDir;
+        public Dictionary<string, string> BaselineKeys = new(StringComparer.OrdinalIgnoreCase);
     }
+
+    private readonly List<PhoneArrival.Pending> _pendingArrivals = PhoneArrival.Load();
+    private int _arrivalPollBusy;
+    private int _arrivalDelayMs = 2000;
 
     private void RefreshTransferCounts()
     {
@@ -85,14 +90,12 @@ public partial class MainWindow
         catch (Exception ex)
         {
             StatusText.Text = "Drag failed: " + ex.Message;
-            DropStaging.ScheduleDelete(staged.StageDir, TimeSpan.FromMinutes(2));
             return;
         }
 
         if (effect == DragDropEffects.None)
         {
             StatusText.Text = "Drag cancelled. Nothing was counted.";
-            DropStaging.ScheduleDelete(staged.StageDir, TimeSpan.FromMinutes(2));
             return;
         }
 
@@ -139,56 +142,107 @@ public partial class MainWindow
         if (staged.Encrypted.Count == 0 || staged.Phone == null || string.IsNullOrWhiteSpace(staged.StageDir))
         {
             StatusText.Text = $"{verb} {staged.Paths.Length} item(s).";
-            DropStaging.ScheduleDelete(staged.StageDir, TimeSpan.FromMinutes(10));
             return;
         }
 
-        var expects = staged.Encrypted
-            .Select(item => PhoneArrival.FromStage(staged.StageDir!, item.Id))
-            .ToList();
-        StatusText.Text = $"{verb}. Waiting until the encrypted package is on {staged.Phone.Model}…";
-        var phone = staged.Phone;
-        _ = Task.Run(async () =>
+        foreach (var item in staged.Encrypted)
         {
-            // A package already on the phone must not count until this copy lands.
-            var baseline = expects.ToDictionary(
-                e => e.VideoId,
-                e => PhoneArrival.PackagePresent(_mtp, _adb, phone.MtpId, phone.AdbSerial, e));
-            var deadline = DateTime.UtcNow.AddMinutes(30);
-            while (DateTime.UtcNow < deadline)
+            // One pending watch per phone and file. A second copy of the same file
+            // waits until the first watch finishes, so it cannot be counted twice.
+            if (_pendingArrivals.Any(p => !p.Counted &&
+                    string.Equals(p.PhoneSerial, staged.Phone.Serial, StringComparison.OrdinalIgnoreCase) &&
+                    string.Equals(p.VideoId, item.Id, StringComparison.OrdinalIgnoreCase)))
+                continue;
+
+            var expect = PhoneArrival.FromStage(staged.StageDir!, item.Id);
+            staged.BaselineKeys.TryGetValue(item.Id, out var baseline);
+            _pendingArrivals.Add(new PhoneArrival.Pending
             {
-                var allThere = expects.All(e =>
+                Id = Guid.NewGuid().ToString("N"),
+                VideoId = item.Id,
+                Title = item.Title,
+                PhoneSerial = staged.Phone.Serial,
+                PhoneModel = staged.Phone.Model,
+                MtpId = staged.Phone.MtpId,
+                AdbSerial = staged.Phone.AdbSerial,
+                FingerprintHex = Convert.ToHexString(staged.Phone.Fingerprint),
+                VidSize = expect.Vid,
+                KeySize = expect.Key,
+                MetaSize = expect.Meta,
+                BaselineKeyHex = baseline ?? "",
+                StageDir = staged.StageDir!,
+                StartedUtc = DateTime.UtcNow,
+                TokenPrice = item.TokenPrice,
+            });
+        }
+        PhoneArrival.Save(_pendingArrivals);
+        StatusText.Text = $"{verb}. Waiting until each encrypted package is on {staged.Phone.Model}…";
+        EnsureArrivalPoller();
+    }
+
+    private void EnsureArrivalPoller()
+    {
+        if (Interlocked.CompareExchange(ref _arrivalPollBusy, 1, 0) != 0) return;
+        _ = Task.Run(ArrivalPollLoop);
+    }
+
+    private async Task ArrivalPollLoop()
+    {
+        try
+        {
+            while (_pendingArrivals.Any(p => !p.Counted))
+            {
+                var countedNow = new List<PhoneArrival.Pending>();
+                foreach (var pending in _pendingArrivals.Where(p => !p.Counted).ToList())
                 {
-                    var now = PhoneArrival.PackagePresent(_mtp, _adb, phone.MtpId, phone.AdbSerial, e);
-                    if (!now) return false;
-                    // New arrival counts. A package that was already there counts only
-                    // after it has been absent on a later poll, which is what an overwrite looks like
-                    // while Explorer is still copying.
-                    return !baseline[e.VideoId];
-                });
-                foreach (var e in expects)
-                {
-                    if (baseline[e.VideoId] &&
-                        !PhoneArrival.PackagePresent(_mtp, _adb, phone.MtpId, phone.AdbSerial, e))
-                        baseline[e.VideoId] = false;
+                    try
+                    {
+                        if (!PhoneArrival.Arrived(_mtp, _adb, pending)) continue;
+                        pending.Counted = true;
+                        countedNow.Add(pending);
+                    }
+                    catch (Exception ex) { AdbService.Log("arrival poll: " + ex.Message); }
                 }
-                if (allThere)
+                if (countedNow.Count > 0)
                 {
+                    PhoneArrival.Save(_pendingArrivals);
                     Dispatcher.BeginInvoke(() =>
                     {
-                        FinishEncryptedDrop(staged, verb);
-                        DropStaging.ScheduleDelete(staged.StageDir, TimeSpan.FromMinutes(2));
+                        foreach (var pending in countedNow)
+                            RecordArrived(pending);
                     });
-                    return;
+                    _arrivalDelayMs = 2000;
                 }
-                await Task.Delay(3000);
+                else
+                {
+                    _arrivalDelayMs = Math.Min(8000, _arrivalDelayMs + 1000);
+                }
+                DropStaging.CleanupUnwatched(_pendingArrivals.Where(p => !p.Counted).Select(p => p.StageDir));
+                await Task.Delay(_arrivalDelayMs);
             }
-            Dispatcher.BeginInvoke(() =>
+        }
+        finally { Interlocked.Exchange(ref _arrivalPollBusy, 0); }
+    }
+
+    private void RecordArrived(PhoneArrival.Pending pending)
+    {
+        try
+        {
+            var item = new LibraryItem
             {
-                StatusText.Text = "The encrypted package was not found on " + phone.Model + ". Nothing was counted.";
-                DropStaging.ScheduleDelete(staged.StageDir, TimeSpan.FromMinutes(2));
-            });
-        });
+                Id = pending.VideoId,
+                Title = pending.Title,
+                IsEncrypted = true,
+                TokenPrice = pending.TokenPrice,
+                FilePath = pending.VideoId + ".shammvid",
+            };
+            var fp = Convert.FromHexString(pending.FingerprintHex);
+            _transfer.RecordProtectedTransfer(item, pending.PhoneSerial, pending.PhoneModel, fp);
+            RefreshDebt();
+            RefreshTransferCounts();
+            StatusText.Text = "Counted encrypted transfer of " + pending.Title + " on " + pending.PhoneModel + ".";
+        }
+        catch (Exception ex) { AdbService.Log("count arrived transfer: " + ex.Message); }
     }
 
     private void FinishEncryptedDrop(StagedDrop staged, string verb)
@@ -227,14 +281,30 @@ public partial class MainWindow
         }
 
         BoundPhone? phone = null;
+        var baselines = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         if (encrypted.Count > 0)
+        {
             phone = ChooseBoundPhone();
+            // Baseline before the copy starts, so a fast paste is not treated as pre-existing.
+            foreach (var item in encrypted)
+            {
+                var probe = new PhoneArrival.Pending
+                {
+                    VideoId = item.Id,
+                    MtpId = phone.MtpId,
+                    AdbSerial = phone.AdbSerial,
+                };
+                baselines[item.Id] = PhoneArrival.ReadKeyHex(_mtp, _adb, probe);
+            }
+        }
 
         _staging = true;
         StatusText.Text = "Preparing files…";
         try
         {
-            return await Task.Run(() => StageSelection(items, encrypted, phone));
+            var staged = await Task.Run(() => StageSelection(items, encrypted, phone));
+            staged.BaselineKeys = baselines;
+            return staged;
         }
         finally { _staging = false; }
     }

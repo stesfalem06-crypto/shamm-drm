@@ -364,6 +364,7 @@ public partial class MainWindow
             var dest = Path.Combine(it.Folder, name);
             if (it.IsFolder) Directory.Move(it.FilePath, dest);
             else File.Move(it.FilePath, dest);
+            _undo.Push((dest, it.FilePath));
             StatusText.Text = "Renamed to " + name;
             MenuRefresh_Click(sender, e);
         }
@@ -383,6 +384,94 @@ public partial class MainWindow
             "Encrypted files need the phone connected. They are counted only after a successful transfer.\n" +
             "F8 shows the Shop Dashboard and encrypted transfer counts.",
             "X Seller Help", MessageBoxButton.OK, MessageBoxImage.Information);
+    }
+
+    private readonly Stack<(string From, string To)> _undo = new();
+    private readonly List<string> _searchHistory = new();
+    private ViewBase? _detailsView;
+
+    private void RememberSearch(string query)
+    {
+        query = query.Trim();
+        if (query.Length < 2) return;
+        _searchHistory.RemoveAll(q => string.Equals(q, query, StringComparison.OrdinalIgnoreCase));
+        _searchHistory.Insert(0, query);
+        if (_searchHistory.Count > 15) _searchHistory.RemoveAt(_searchHistory.Count - 1);
+        if (SearchHistoryMenu == null) return;
+        SearchHistoryMenu.Items.Clear();
+        foreach (var q in _searchHistory)
+        {
+            var item = new MenuItem { Header = q };
+            item.Click += (_, _) => { SearchBox.Text = q; };
+            SearchHistoryMenu.Items.Add(item);
+        }
+    }
+
+    private void MenuCloseFileList_Click(object sender, RoutedEventArgs e)
+    {
+        SearchBox.Clear();
+        ResultsList.ItemsSource = null;
+        _lastResults = new List<LibraryItem>();
+        StatusText.Text = "File list closed.";
+    }
+
+    private void MenuPrint_Click(object sender, RoutedEventArgs e)
+    {
+        var dlg = new System.Windows.Controls.PrintDialog();
+        if (dlg.ShowDialog() != true) return;
+        var text = string.Join(Environment.NewLine, _lastResults.Take(500).Select(i => i.Name + "\t" + i.FilePath));
+        var doc = new System.Windows.Documents.FlowDocument(new System.Windows.Documents.Paragraph(new System.Windows.Documents.Run(text)));
+        dlg.PrintDocument(((System.Windows.Documents.IDocumentPaginatorSource)doc).DocumentPaginator, "X Seller");
+    }
+
+    private void MenuUndo_Click(object sender, RoutedEventArgs e)
+    {
+        if (_undo.Count == 0) { StatusText.Text = "Nothing to undo."; return; }
+        var (from, to) = _undo.Pop();
+        try
+        {
+            if (Directory.Exists(from)) Directory.Move(from, to);
+            else if (File.Exists(from)) File.Move(from, to);
+            StatusText.Text = "Undo finished.";
+            MenuRefresh_Click(sender, e);
+        }
+        catch (Exception ex) { StatusText.Text = "Undo failed: " + ex.Message; }
+    }
+
+    private void ViewDetails_Click(object sender, RoutedEventArgs e)
+    {
+        ViewDetailsMenu.IsChecked = true;
+        ViewThumbMenu.IsChecked = false;
+        if (_detailsView != null) ResultsList.View = _detailsView;
+    }
+
+    private void ViewThumb_Click(object sender, RoutedEventArgs e)
+    {
+        _detailsView ??= ResultsList.View;
+        ViewThumbMenu.IsChecked = true;
+        ViewDetailsMenu.IsChecked = false;
+        ResultsList.View = null;
+        var template = new DataTemplate(typeof(LibraryItem));
+        var text = new FrameworkElementFactory(typeof(TextBlock));
+        text.SetBinding(TextBlock.TextProperty, new System.Windows.Data.Binding("Name"));
+        text.SetValue(FrameworkElement.MarginProperty, new Thickness(6));
+        template.VisualTree = text;
+        ResultsList.ItemTemplate = template;
+    }
+
+    private void ZoomIn_Click(object sender, RoutedEventArgs e) => FontSize = Math.Min(20, FontSize + 1);
+    private void ZoomOut_Click(object sender, RoutedEventArgs e) => FontSize = Math.Max(10, FontSize - 1);
+    private void WindowSmall_Click(object sender, RoutedEventArgs e) { WindowState = WindowState.Normal; Width = 800; Height = 560; }
+    private void WindowMedium_Click(object sender, RoutedEventArgs e) { WindowState = WindowState.Normal; Width = 1024; Height = 700; }
+    private void WindowLarge_Click(object sender, RoutedEventArgs e) => WindowState = WindowState.Maximized;
+
+    private void MenuGoTo_Click(object sender, RoutedEventArgs e)
+    {
+        var path = Views.AdminWindow.Prompt(this, "Go to folder:");
+        if (string.IsNullOrWhiteSpace(path)) return;
+        _searchOpt.MatchPath = true;
+        MatchPathMenu.IsChecked = true;
+        SearchBox.Text = path.Trim().Trim('"');
     }
 
     private void MenuSearchSyntax_Click(object sender, RoutedEventArgs e)

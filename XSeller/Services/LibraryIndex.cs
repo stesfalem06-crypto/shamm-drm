@@ -367,7 +367,8 @@ public sealed class LibraryIndex : IDisposable
             ModifiedUtc = fi.LastWriteTimeUtc,
             IvBase64 = meta.IvBase64,
             WrappedContentKeyForShopsBase64 = meta.WrappedContentKeyForShopsBase64,
-            PosterBase64 = meta.PosterBase64,
+            // Poster stays on disk. Keeping every poster in the index costs a lot of memory on 32-bit PCs.
+            PosterBase64 = null,
             ContentType = meta.ContentType,
             IndexedAtUtc = DateTime.UtcNow,
         };
@@ -384,7 +385,7 @@ public sealed class LibraryIndex : IDisposable
             var w = new FileSystemWatcher(root)
             {
                 IncludeSubdirectories = true,
-                InternalBufferSize = 64 * 1024,
+                InternalBufferSize = 256 * 1024,
                 NotifyFilter = NotifyFilters.FileName | NotifyFilters.DirectoryName |
                                NotifyFilters.LastWrite | NotifyFilters.Size,
             };

@@ -89,13 +89,27 @@ public static class DropStaging
         catch { }
     }
 
-    public static void ScheduleDelete(string? stageDir, TimeSpan delay)
+    /// <summary>
+    /// Staged copies stay until they are a day old and no pending phone watch
+    /// still needs them. A slow multi-GB paste must still be able to read them.
+    /// </summary>
+    public static void CleanupUnwatched(IEnumerable<string> watchedStageDirs)
     {
-        if (string.IsNullOrWhiteSpace(stageDir) || !IsStagePath(stageDir)) return;
-        _ = Task.Run(async () =>
+        var keep = new HashSet<string>(watchedStageDirs.Where(s => !string.IsNullOrWhiteSpace(s)), StringComparer.OrdinalIgnoreCase);
+        try
         {
-            try { await Task.Delay(delay); } catch { }
-            DeleteStage(stageDir);
-        });
+            if (!Directory.Exists(Root)) return;
+            var cutoff = DateTime.UtcNow - TimeSpan.FromHours(24);
+            foreach (var dir in Directory.EnumerateDirectories(Root))
+            {
+                if (keep.Contains(dir)) continue;
+                try
+                {
+                    if (Directory.GetCreationTimeUtc(dir) < cutoff) DeleteStage(dir);
+                }
+                catch { }
+            }
+        }
+        catch { }
     }
 }

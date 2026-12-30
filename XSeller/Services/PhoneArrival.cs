@@ -1,17 +1,72 @@
 using System.IO;
+using System.Text.Json;
 
 namespace XSeller.Services;
 
 /// <summary>
-/// Confirms an encrypted drag or paste by finding the staged package on the
-/// bound phone. Explorer often never reports that a plain copy finished, and
-/// an accepted drop does not mean a large MTP copy has finished.
+/// Cheap arrival check for encrypted drag and paste. Looks only in the folders
+/// a shop copy or X Player import uses. Does not walk the phone.
 /// </summary>
 public static class PhoneArrival
 {
-    public sealed record Expectation(string VideoId, long VidSize, long KeySize, long MetaSize);
+    public sealed class Pending
+    {
+        public string Id { get; set; } = "";
+        public string VideoId { get; set; } = "";
+        public string Title { get; set; } = "";
+        public string PhoneSerial { get; set; } = "";
+        public string PhoneModel { get; set; } = "";
+        public string? MtpId { get; set; }
+        public string? AdbSerial { get; set; }
+        public string FingerprintHex { get; set; } = "";
+        public long VidSize { get; set; }
+        public long KeySize { get; set; }
+        public long MetaSize { get; set; }
+        public string BaselineKeyHex { get; set; } = "";
+        public string StageDir { get; set; } = "";
+        public DateTime StartedUtc { get; set; }
+        public bool Counted { get; set; }
+        public int TokenPrice { get; set; }
+    }
 
-    public static Expectation FromStage(string stageDir, string videoId)
+    public static string StorePath => Path.Combine(FirstRunBootstrap.DocsRoot, "pending-arrivals.json");
+
+    /// <summary>Folders checked on every poll. No recursive phone walk.</summary>
+    public static readonly string[] LikelyFolders =
+    [
+        @"Download\XamaIncoming",
+        @"Android\media\com.shammapps.xama\incoming",
+        @"Android\media\com.shammapps.xama",
+        @"Download",
+        @"Movies",
+        @"Documents",
+    ];
+
+    /// <summary>X Player 0.5.22 imports a finished package here. Often hidden from MTP, visible to adb.</summary>
+    public const string ImportedFolder = @"Android\data\com.shammapps.xama\files\incoming";
+
+    public static List<Pending> Load()
+    {
+        try
+        {
+            if (!File.Exists(StorePath)) return [];
+            return JsonSerializer.Deserialize<List<Pending>>(File.ReadAllText(StorePath)) ?? [];
+        }
+        catch { return []; }
+    }
+
+    public static void Save(List<Pending> items)
+    {
+        try
+        {
+            Directory.CreateDirectory(FirstRunBootstrap.DocsRoot);
+            var keep = items.Where(i => !i.Counted && DateTime.UtcNow - i.StartedUtc < TimeSpan.FromHours(12)).ToList();
+            File.WriteAllText(StorePath, JsonSerializer.Serialize(keep, new JsonSerializerOptions { WriteIndented = true }));
+        }
+        catch { }
+    }
+
+    public static (long Vid, long Key, long Meta) FromStage(string stageDir, string videoId)
     {
         long Size(string ext)
         {
@@ -24,50 +79,88 @@ public static class PhoneArrival
             }
             catch { return -1; }
         }
-        return new Expectation(videoId, Size(".shammvid"), Size(".shammkey"), Size(".shammmeta"));
+        return (Size(".shammvid"), Size(".shammkey"), Size(".shammmeta"));
     }
 
-    /// <summary>True when vid, key, and meta are all present at the staged sizes.</summary>
-    public static bool PackagePresent(MtpService mtp, AdbService adb, string? mtpId, string? adbSerial, Expectation expect)
+    public static string ReadKeyHex(MtpService mtp, AdbService adb, Pending item)
     {
-        if (expect.VidSize <= 0 || expect.KeySize <= 0 || expect.MetaSize <= 0) return false;
-        try
+        foreach (var folder in LikelyFolders.Append(ImportedFolder))
         {
-            if (!string.IsNullOrWhiteSpace(mtpId) && mtp.IsReady(mtpId) &&
-                mtp.PackageMatches(mtpId, expect))
-                return true;
+            var hex = TryReadKey(mtp, adb, item, folder);
+            if (hex.Length > 0) return hex;
         }
-        catch (Exception ex) { AdbService.Log("mtp arrival check: " + ex.Message); }
+        return "";
+    }
 
-        try
+    public static bool Arrived(MtpService mtp, AdbService adb, Pending item)
+    {
+        foreach (var folder in LikelyFolders.Append(ImportedFolder))
         {
-            if (!string.IsNullOrWhiteSpace(adbSerial) && AdbPackageMatches(adb, adbSerial, expect))
+            if (!PackageIn(mtp, adb, item, folder)) continue;
+            var key = TryReadKey(mtp, adb, item, folder);
+            // A package that was already on the phone counts only when the key bytes changed.
+            if (item.BaselineKeyHex.Length == 0) return true;
+            if (key.Length > 0 && !string.Equals(key, item.BaselineKeyHex, StringComparison.OrdinalIgnoreCase))
                 return true;
         }
-        catch (Exception ex) { AdbService.Log("adb arrival check: " + ex.Message); }
         return false;
     }
 
-    private static bool AdbPackageMatches(AdbService adb, string serial, Expectation expect)
+    private static bool PackageIn(MtpService mtp, AdbService adb, Pending item, string folder)
     {
-        // toybox find is available on shop phones. One query per poll.
-        var name = expect.VideoId + ".shammvid";
-        var listing = adb.Run($"-s {serial} shell find /sdcard /storage -name {name} -type f", 20_000);
-        foreach (var line in listing.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        try
         {
-            if (!line.EndsWith(name, StringComparison.OrdinalIgnoreCase)) continue;
-            var dir = line[..^name.Length].TrimEnd('/');
-            if (AdbSize(adb, serial, line) != expect.VidSize) continue;
-            if (AdbSize(adb, serial, dir + "/" + expect.VideoId + ".shammkey") != expect.KeySize) continue;
-            if (AdbSize(adb, serial, dir + "/" + expect.VideoId + ".shammmeta") != expect.MetaSize) continue;
-            return true;
+            if (!string.IsNullOrWhiteSpace(item.MtpId) && mtp.IsReady(item.MtpId) &&
+                mtp.PackageInFolder(item.MtpId, folder, item.VideoId, item.VidSize, item.KeySize, item.MetaSize))
+                return true;
         }
+        catch (Exception ex) { AdbService.Log("mtp arrival: " + ex.Message); }
+
+        try
+        {
+            if (!string.IsNullOrWhiteSpace(item.AdbSerial) &&
+                AdbPackageIn(adb, item.AdbSerial, folder, item))
+                return true;
+        }
+        catch (Exception ex) { AdbService.Log("adb arrival: " + ex.Message); }
         return false;
+    }
+
+    private static string TryReadKey(MtpService mtp, AdbService adb, Pending item, string folder)
+    {
+        try
+        {
+            if (!string.IsNullOrWhiteSpace(item.MtpId) && mtp.IsReady(item.MtpId))
+            {
+                var bytes = mtp.TryReadSmallFile(item.MtpId, folder, item.VideoId + ".shammkey");
+                if (bytes is { Length: > 0 }) return Convert.ToHexString(bytes);
+            }
+        }
+        catch { }
+        try
+        {
+            if (!string.IsNullOrWhiteSpace(item.AdbSerial))
+            {
+                var remote = "/sdcard/" + folder.Replace('\\', '/') + "/" + item.VideoId + ".shammkey";
+                var text = adb.Run($"-s {item.AdbSerial} shell xxd -p \"{remote}\"", 8_000).Replace("\n", "").Replace("\r", "").Trim();
+                if (text.Length >= 16 && text.All(Uri.IsHexDigit)) return text.ToUpperInvariant();
+            }
+        }
+        catch { }
+        return "";
+    }
+
+    private static bool AdbPackageIn(AdbService adb, string serial, string folder, Pending item)
+    {
+        var dir = "/sdcard/" + folder.Replace('\\', '/');
+        return AdbSize(adb, serial, dir + "/" + item.VideoId + ".shammvid") == item.VidSize
+            && AdbSize(adb, serial, dir + "/" + item.VideoId + ".shammkey") == item.KeySize
+            && AdbSize(adb, serial, dir + "/" + item.VideoId + ".shammmeta") == item.MetaSize;
     }
 
     private static long AdbSize(AdbService adb, string serial, string remote)
     {
-        var text = adb.Run($"-s {serial} shell stat -c %s \"{remote}\"", 15_000).Trim();
+        var text = adb.Run($"-s {serial} shell stat -c %s \"{remote}\"", 8_000).Trim();
         return long.TryParse(text, out var n) ? n : -1;
     }
 }

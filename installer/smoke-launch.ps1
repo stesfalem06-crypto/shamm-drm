@@ -25,6 +25,7 @@ public static class SmokeWin {
   [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr hWnd, out RECT lpRect);
   [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hWnd);
   [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
+  [DllImport("user32.dll")] public static extern bool MoveWindow(IntPtr hWnd, int x, int y, int w, int h, bool repaint);
   public struct RECT { public int Left; public int Top; public int Right; public int Bottom; }
 }
 "@
@@ -200,6 +201,8 @@ function Launch-And-Check([string]$arch) {
   try {
     [void][SmokeWin]::ShowWindow($main.Handle, 9)
     [void][SmokeWin]::SetForegroundWindow($main.Handle)
+    # 1024x768-class capture: keep the whole window on the primary screen.
+    [void][SmokeWin]::MoveWindow($main.Handle, 0, 0, 1024, 768, $true)
     Start-Sleep -Milliseconds 400
     [System.Windows.Forms.SendKeys]::SendWait("smoke")
     Start-Sleep -Milliseconds 600
@@ -211,12 +214,30 @@ function Launch-And-Check([string]$arch) {
     $mainDash = $windowsDash | Where-Object { $_.Title -eq "X Seller" } | Select-Object -First 1
     $dashShot = Join-Path $OutDir ("dashboard-" + $arch + ".png")
     try { Save-Screenshot $dashShot $mainDash } catch { Write-Smoke "Dashboard screenshot failed: $($_.Exception.Message)" }
+    foreach ($menu in @("%f", "%e", "%v", "%s", "%b", "%t", "%h")) {
+      [System.Windows.Forms.SendKeys]::SendWait($menu)
+      Start-Sleep -Milliseconds 200
+      [System.Windows.Forms.SendKeys]::SendWait("{ESC}")
+    }
+    foreach ($sort in @("^1", "^2", "^3", "^5", "^6")) {
+      [System.Windows.Forms.SendKeys]::SendWait($sort)
+      Start-Sleep -Milliseconds 200
+    }
     [System.Windows.Forms.SendKeys]::SendWait("%s")
+    Start-Sleep -Milliseconds 200
+    [System.Windows.Forms.SendKeys]::SendWait("v")
+    Start-Sleep -Milliseconds 300
+    [System.Windows.Forms.SendKeys]::SendWait("+{F10}")
     Start-Sleep -Milliseconds 300
     [System.Windows.Forms.SendKeys]::SendWait("{ESC}")
     [System.Windows.Forms.SendKeys]::SendWait("{F8}")
     Start-Sleep -Milliseconds 400
-    Write-Smoke "$arch exercised search, dashboard, and Search menu"
+    $timing = Join-Path ([Environment]::GetFolderPath("MyDocuments")) "XSeller\search-timing.txt"
+    if (Test-Path $timing) { Copy-Item $timing (Join-Path $OutDir ("search-timing-" + $arch + ".txt")) -Force }
+    $roots = Join-Path ([Environment]::GetFolderPath("MyDocuments")) "XSeller\library-roots.json"
+    if (Test-Path $roots) { Copy-Item $roots (Join-Path $OutDir ("library-roots-" + $arch + ".json")) -Force }
+    if ($proc.HasExited) { throw "$arch exited while menus were exercised." }
+    Write-Smoke "$arch exercised menus, sorts, filter, context menu, and dashboard"
   } catch {
     Write-Smoke "$arch UI exercise error: $($_.Exception.Message)"
     throw
@@ -228,6 +249,20 @@ function Launch-And-Check([string]$arch) {
   if (-not ($windows2 | Where-Object { $_.Title -eq "X Seller" })) { throw "$arch X Seller window disappeared." }
   Write-Smoke "$arch main window stayed up"
   Stop-XSeller
+
+  # Restart with the data the first launch left behind.
+  $proc2 = Start-Process -FilePath $exe -WorkingDirectory (Split-Path $exe) -PassThru
+  $deadline2 = (Get-Date).AddSeconds(25)
+  $again = $null
+  while ((Get-Date) -lt $deadline2) {
+    Start-Sleep -Milliseconds 500
+    if ($proc2.HasExited) { break }
+    $again = @(Get-AppWindows $proc2.Id) | Where-Object { $_.Title -eq "X Seller" } | Select-Object -First 1
+    if ($again) { break }
+  }
+  if ($proc2.HasExited -or -not $again) { throw "$arch did not reopen with existing shop data." }
+  Write-Smoke "$arch restarted with existing data"
+  Stop-XSeller
 }
 
 # Leftover shop data from an earlier install must not be deleted, and must not block launch.
@@ -235,6 +270,10 @@ $docs = Join-Path ([Environment]::GetFolderPath("MyDocuments")) "XSeller"
 New-Item -ItemType Directory -Force -Path $docs | Out-Null
 $marker = Join-Path $docs "smoke-keep.txt"
 if (!(Test-Path $marker)) { Set-Content -Path $marker -Value "keep-shop-data" }
+$rootsFile = Join-Path $docs "library-roots.json"
+if (!(Test-Path $rootsFile)) {
+  Set-Content -Path $rootsFile -Value '{"Version":2,"Roots":["C:\\Users\\runneradmin\\Documents"],"ScanEverything":false}'
+}
 $settings = Join-Path $docs "ui-settings.json"
 if (!(Test-Path $settings)) {
   Set-Content -Path $settings -Value '{"Version":1,"DashboardOpen":false,"FiltersVisible":true,"StatusBarVisible":true,"Filter":"Everything"}'

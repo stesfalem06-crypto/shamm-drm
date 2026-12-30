@@ -132,7 +132,10 @@ to enable Paste, and clipboard history reads it too. Explorer also often does
 not report that a plain copy finished. X Seller counts an encrypted drag or
 paste only after the staged package is found on the bound phone: the
 `<VideoId>.shammvid`, `.shammkey`, and `.shammmeta` are present together and
-their byte sizes match the staged files. Ctrl+C, opening a menu, and a
+their byte sizes match the staged files. X Seller checks the usual drop
+folders and X Player's imported folder
+`Android/data/com.shammapps.xama/files/incoming`, because X Player may move
+the package there within seconds. Ctrl+C, opening a menu, and a
 clipboard read do not count and do not write the ledger. A cancelled drag is
 not counted. A copy that lands only on the PC is not counted until that
 package is on the bound phone. Copying the files again and seeing the package
