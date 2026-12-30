@@ -134,6 +134,7 @@ paste only after the staged package is found on the bound phone: the
 `<VideoId>.shammvid`, `.shammkey`, and `.shammmeta` are present together and
 their byte sizes match the staged files. X Seller checks the storage root and two levels of user folders on every
 mounted volume, including an SD card. It does not walk `Android/data`.
+The scan is bounded and continues a few folders at a time.
 X Player must write a receipt when it imports or first accepts a package
 whose key unwraps on that phone:
 

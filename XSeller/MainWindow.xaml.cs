@@ -672,6 +672,11 @@ public partial class MainWindow : Window
     {
         _adbDevices = devices;
         RebuildDeviceRows();
+        if (_pendingArrivals.Any(p => !p.Counted))
+        {
+            _arrivalDelayMs = 2000;
+            EnsureArrivalPoller();
+        }
     }
 
     /// <summary>

@@ -195,7 +195,9 @@ public partial class MainWindow
             {
                 var countedNow = new List<PhoneArrival.Pending>();
                 var open = _pendingArrivals.Where(p => !p.Counted).ToList();
+                RefreshPendingPhones(open);
                 ScanArrivalFolders(open);
+                ScanAdbFolders(open);
                 foreach (var pending in open)
                 {
                     try
@@ -225,6 +227,71 @@ public partial class MainWindow
             }
         }
         finally { Interlocked.Exchange(ref _arrivalPollBusy, 0); }
+    }
+
+    private void RefreshPendingPhones(List<PhoneArrival.Pending> open)
+    {
+        List<(string Serial, string Ledger, string? MtpId, string? AdbSerial)> rows = [];
+        Dispatcher.Invoke(() =>
+        {
+            rows = _deviceRows.Select(r => (r.Serial, r.LedgerSerial, r.MtpId, r.AdbSerial)).ToList();
+        });
+        foreach (var pending in open)
+        {
+            var row = rows.FirstOrDefault(r =>
+                string.Equals(r.Ledger, pending.PhoneSerial, StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(r.Serial, pending.PhoneSerial, StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(r.AdbSerial, pending.AdbSerial, StringComparison.OrdinalIgnoreCase));
+            if (row.Serial == null && row.Ledger == null) continue;
+            if (!string.IsNullOrWhiteSpace(row.MtpId)) pending.MtpId = row.MtpId;
+            if (!string.IsNullOrWhiteSpace(row.AdbSerial)) pending.AdbSerial = row.AdbSerial;
+        }
+    }
+
+    private void ScanAdbFolders(List<PhoneArrival.Pending> open)
+    {
+        foreach (var group in open.GroupBy(p => p.AdbSerial ?? ""))
+        {
+            if (string.IsNullOrWhiteSpace(group.Key)) continue;
+            string listing;
+            try
+            {
+                listing = _adb.Run($"-s {group.Key} shell find /sdcard /storage -maxdepth 3 -name \"*.shammvid\"", 12_000);
+            }
+            catch (Exception ex) { AdbService.Log("adb scan: " + ex.Message); continue; }
+
+            foreach (var line in listing.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+            {
+                if (line.Contains("/Android/", StringComparison.OrdinalIgnoreCase)) continue;
+                var slash = line.LastIndexOf('/');
+                if (slash < 0) continue;
+                var name = line[(slash + 1)..];
+                if (!name.EndsWith(".shammvid", StringComparison.OrdinalIgnoreCase)) continue;
+                var videoId = name[..^".shammvid".Length];
+                var dir = line[..slash];
+                foreach (var pending in group.Where(p => string.Equals(p.VideoId, videoId, StringComparison.OrdinalIgnoreCase)))
+                {
+                    try
+                    {
+                        if (AdbSize(pending, dir + "/" + videoId + ".shammvid") != pending.VidSize) continue;
+                        if (AdbSize(pending, dir + "/" + videoId + ".shammkey") != pending.KeySize) continue;
+                        if (AdbSize(pending, dir + "/" + videoId + ".shammmeta") != pending.MetaSize) continue;
+                        if (pending.BaselineKeyHex.Length == 0) { _scanHits.Add(pending.Id); continue; }
+                        var key = _adb.Run($"-s {pending.AdbSerial} shell xxd -p \"{dir}/{videoId}.shammkey\"", 8_000)
+                            .Replace("\n", "").Replace("\r", "").Trim();
+                        if (key.Length >= 16 && !string.Equals(key, pending.BaselineKeyHex, StringComparison.OrdinalIgnoreCase))
+                            _scanHits.Add(pending.Id);
+                    }
+                    catch { }
+                }
+            }
+        }
+    }
+
+    private long AdbSize(PhoneArrival.Pending pending, string remote)
+    {
+        var text = _adb.Run($"-s {pending.AdbSerial} shell stat -c %s \"{remote}\"", 8_000).Trim();
+        return long.TryParse(text, out var n) ? n : -1;
     }
 
     private readonly HashSet<string> _scanHits = new(StringComparer.Ordinal);
