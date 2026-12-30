@@ -128,13 +128,15 @@ destination folder. The package files keep the `<VideoId>.*` names wherever
 they land.
 
 Reading the file list is not a finished transfer. Explorer reads the clipboard
-to enable Paste, and clipboard history reads it too. X Seller counts an
-encrypted drag or paste only when Windows reports that the copy finished, by
-setting `Paste Succeeded` or `Performed DropEffect` to copy or move on the
-data object. Ctrl+C, opening a menu, and a clipboard read do not count and do
-not write the ledger. If Windows never sends that completion signal, X Seller
-does not count the transfer. A cancelled drag is not counted. Copying the
-files again and completing another paste is a new transfer.
+to enable Paste, and clipboard history reads it too. Explorer also often does
+not report that a plain copy finished. X Seller counts an encrypted drag or
+paste only after the staged package is found on the bound phone: the
+`<VideoId>.shammvid`, `.shammkey`, and `.shammmeta` are present together and
+their byte sizes match the staged files. Ctrl+C, opening a menu, and a
+clipboard read do not count and do not write the ledger. A cancelled drag is
+not counted. A copy that lands only on the PC is not counted until that
+package is on the bound phone. Copying the files again and seeing the package
+arrive again is a new transfer.
 
 ## What X Player must do
 
@@ -201,12 +203,12 @@ is the rule already used for billing.
   dropped.
 - The key opens on the bound phone, and on family-group phones when a family
   key was issued. It does not open on an unrelated phone.
-- Drag and paste are counted only when the shell reports that the copy
-  finished. A target that copies the files but never sets `Paste Succeeded`
-  or `Performed DropEffect` leaves the transfer uncounted.
+- Drag and paste are counted only after the package is found on the bound
+  phone over the existing MTP or adb connection. A copy that never reaches
+  that phone is not counted.
 - Right-click Send still writes the billing ledger after the push finishes.
-  A completed drag or paste of an encrypted file writes the same kind of
-  ledger row.
+  An encrypted drag or paste writes the same kind of ledger row only after
+  the phone has the package.
 - Android may hide `Android/data` from the storage walk. Shop copies should
   land in shared folders such as Download, Movies, or a folder the shopkeeper
   picks in Explorer.

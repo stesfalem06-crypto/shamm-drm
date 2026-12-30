@@ -66,6 +66,54 @@ public sealed class MtpService : IDisposable
 
     public bool IsReady(string id) => _last.Any(p => p.Id == id && p.StorageReady);
 
+    /// <summary>True when the phone holds this package at the staged byte sizes.</summary>
+    public bool PackageMatches(string id, PhoneArrival.Expectation expect) =>
+        WithDevice(id, (dev, root) => FindPackage(dev, root, expect, 0));
+
+    private static bool FindPackage(MediaDevice dev, string dir, PhoneArrival.Expectation expect, int depth)
+    {
+        if (depth > 8) return false;
+        var vidName = expect.VideoId + ".shammvid";
+        try
+        {
+            foreach (var file in dev.GetFiles(dir) ?? Array.Empty<string>())
+            {
+                if (!file.EndsWith(vidName, StringComparison.OrdinalIgnoreCase)) continue;
+                var parent = file[..^vidName.Length].TrimEnd('\\');
+                if (RemoteSize(dev, file) != expect.VidSize) continue;
+                if (RemoteSize(dev, parent + "\\" + expect.VideoId + ".shammkey") != expect.KeySize) continue;
+                if (RemoteSize(dev, parent + "\\" + expect.VideoId + ".shammmeta") != expect.MetaSize) continue;
+                return true;
+            }
+        }
+        catch { }
+
+        try
+        {
+            foreach (var child in dev.GetDirectories(dir) ?? Array.Empty<string>())
+            {
+                var name = child.TrimEnd('\\');
+                var slash = name.LastIndexOf('\\');
+                var leaf = slash >= 0 ? name[(slash + 1)..] : name;
+                if (leaf.Equals("Android", StringComparison.OrdinalIgnoreCase) && depth > 0) continue;
+                if (FindPackage(dev, child, expect, depth + 1)) return true;
+            }
+        }
+        catch { }
+        return false;
+    }
+
+    private static long RemoteSize(MediaDevice dev, string path)
+    {
+        try
+        {
+            if (!dev.FileExists(path)) return -1;
+            var info = dev.GetFileInfo(path);
+            return info == null ? -1 : (long)info.Length;
+        }
+        catch { return -1; }
+    }
+
     public void Start(int intervalMs = 2000)
     {
         _cts?.Cancel();

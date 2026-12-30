@@ -19,6 +19,8 @@ public partial class MainWindow
         public byte[] Fingerprint = [];
         public string Serial = "";
         public string Model = "";
+        public string? MtpId;
+        public string? AdbSerial;
     }
 
     private sealed class StagedDrop
@@ -76,8 +78,10 @@ public partial class MainWindow
         }
         if (staged.Paths.Length == 0) return;
 
-        var data = new ShellTransferData(staged.Paths);
-        try { DragDrop.DoDragDrop(ResultsList, data, DragDropEffects.Copy); }
+        var data = new DataObject();
+        data.SetData(DataFormats.FileDrop, staged.Paths);
+        DragDropEffects effect;
+        try { effect = DragDrop.DoDragDrop(ResultsList, data, DragDropEffects.Copy); }
         catch (Exception ex)
         {
             StatusText.Text = "Drag failed: " + ex.Message;
@@ -85,19 +89,16 @@ public partial class MainWindow
             return;
         }
 
-        // DoDragDrop returning Copy only means a target accepted the drop.
-        // A large MTP copy can still be running, and a cancelled drop can report Copy.
-        // Count only when the shell wrote Paste Succeeded or Performed DropEffect.
-        if (!data.CompletedSuccessfully)
+        if (effect == DragDropEffects.None)
         {
-            StatusText.Text = data.ReportedFailure
-                ? "Drag did not finish. Nothing was counted."
-                : "Windows did not confirm that the copy finished. Nothing was counted.";
-            DropStaging.ScheduleDelete(staged.StageDir, TimeSpan.FromMinutes(10));
+            StatusText.Text = "Drag cancelled. Nothing was counted.";
+            DropStaging.ScheduleDelete(staged.StageDir, TimeSpan.FromMinutes(2));
             return;
         }
-        FinishEncryptedDrop(staged, "Dropped");
-        DropStaging.ScheduleDelete(staged.StageDir, TimeSpan.FromMinutes(10));
+
+        // An accepted drop is not a finished copy. Count only after the package
+        // is actually on the bound phone.
+        BeginArrivalWatch(staged, "Dropped");
     }
 
     private async void CopySelectionFiles()
@@ -116,21 +117,78 @@ public partial class MainWindow
             return;
         }
 
-        var data = new ShellTransferData(staged.Paths, () =>
-            Dispatcher.BeginInvoke(() =>
-            {
-                FinishEncryptedDrop(staged, "Pasted");
-                DropStaging.ScheduleDelete(staged.StageDir, TimeSpan.FromMinutes(10));
-            }));
+        // A normal file-drop list, so Explorer and phones can paste ordinary files.
+        // Reading the clipboard does not count. The encrypted count waits until
+        // the package is found on the bound phone.
+        var data = new DataObject();
+        data.SetData(DataFormats.FileDrop, staged.Paths);
         try
         {
             Clipboard.SetDataObject(data, true);
             var enc = staged.Encrypted.Count;
             StatusText.Text = enc > 0
-                ? $"Copied {staged.Paths.Length} item(s) for {staged.Phone?.Model}. Paste into the folder or phone. Encrypted files count only after Windows confirms the paste finished."
+                ? $"Copied {staged.Paths.Length} item(s) for {staged.Phone?.Model}. Paste onto that phone. Encrypted files count only after the package is on the phone."
                 : $"Copied {staged.Paths.Length} item(s). Paste into the destination folder.";
+            if (enc > 0) BeginArrivalWatch(staged, "Pasted");
         }
         catch (Exception ex) { StatusText.Text = "Copy failed: " + ex.Message; }
+    }
+
+    private void BeginArrivalWatch(StagedDrop staged, string verb)
+    {
+        if (staged.Encrypted.Count == 0 || staged.Phone == null || string.IsNullOrWhiteSpace(staged.StageDir))
+        {
+            StatusText.Text = $"{verb} {staged.Paths.Length} item(s).";
+            DropStaging.ScheduleDelete(staged.StageDir, TimeSpan.FromMinutes(10));
+            return;
+        }
+
+        var expects = staged.Encrypted
+            .Select(item => PhoneArrival.FromStage(staged.StageDir!, item.Id))
+            .ToList();
+        StatusText.Text = $"{verb}. Waiting until the encrypted package is on {staged.Phone.Model}…";
+        var phone = staged.Phone;
+        _ = Task.Run(async () =>
+        {
+            // A package already on the phone must not count until this copy lands.
+            var baseline = expects.ToDictionary(
+                e => e.VideoId,
+                e => PhoneArrival.PackagePresent(_mtp, _adb, phone.MtpId, phone.AdbSerial, e));
+            var deadline = DateTime.UtcNow.AddMinutes(30);
+            while (DateTime.UtcNow < deadline)
+            {
+                var allThere = expects.All(e =>
+                {
+                    var now = PhoneArrival.PackagePresent(_mtp, _adb, phone.MtpId, phone.AdbSerial, e);
+                    if (!now) return false;
+                    // New arrival counts. A package that was already there counts only
+                    // after it has been absent on a later poll, which is what an overwrite looks like
+                    // while Explorer is still copying.
+                    return !baseline[e.VideoId];
+                });
+                foreach (var e in expects)
+                {
+                    if (baseline[e.VideoId] &&
+                        !PhoneArrival.PackagePresent(_mtp, _adb, phone.MtpId, phone.AdbSerial, e))
+                        baseline[e.VideoId] = false;
+                }
+                if (allThere)
+                {
+                    Dispatcher.BeginInvoke(() =>
+                    {
+                        FinishEncryptedDrop(staged, verb);
+                        DropStaging.ScheduleDelete(staged.StageDir, TimeSpan.FromMinutes(2));
+                    });
+                    return;
+                }
+                await Task.Delay(3000);
+            }
+            Dispatcher.BeginInvoke(() =>
+            {
+                StatusText.Text = "The encrypted package was not found on " + phone.Model + ". Nothing was counted.";
+                DropStaging.ScheduleDelete(staged.StageDir, TimeSpan.FromMinutes(2));
+            });
+        });
     }
 
     private void FinishEncryptedDrop(StagedDrop staged, string verb)
@@ -275,6 +333,8 @@ public partial class MainWindow
             Fingerprint = fp,
             Serial = string.IsNullOrWhiteSpace(row.LedgerSerial) ? row.Serial : row.LedgerSerial,
             Model = row.Model,
+            MtpId = row.MtpId,
+            AdbSerial = row.AdbSerial,
         };
     }
 

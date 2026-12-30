@@ -205,6 +205,8 @@ function Launch-And-Check([string]$arch) {
     Start-Sleep -Milliseconds 600
     [System.Windows.Forms.SendKeys]::SendWait("{F8}")
     Start-Sleep -Seconds 1
+    # Keep the window on screen so the dashboard capture is not cropped.
+    [void][SmokeWin]::ShowWindow($main.Handle, 9)
     $windowsDash = @(Get-AppWindows $proc.Id)
     $mainDash = $windowsDash | Where-Object { $_.Title -eq "X Seller" } | Select-Object -First 1
     $dashShot = Join-Path $OutDir ("dashboard-" + $arch + ".png")
