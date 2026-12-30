@@ -115,28 +115,8 @@ class VideoRepository(private val context: Context) {
                 try {
                     val meta = gson.fromJson(metaFile.readText(), ShammMeta::class.java)
                     val videoFile = File(dir, "${meta.VideoId}.shammvid")
-                    val keyFile = File(dir, "${meta.VideoId}.shammkey")
-                    if (!videoFile.exists() || !keyFile.exists()) {
-                        PackageSettle.defer()
-                        return@forEach
-                    }
-                    val newest = maxOf(videoFile.lastModified(), keyFile.lastModified(), metaFile.lastModified())
-                    val header = keyFile.inputStream().use { input ->
-                        val buf = ByteArray(8)
-                        val n = input.read(buf)
-                        if (n > 0) buf.copyOf(n) else null
-                    }
-                    val stable = PackageSettle.stable(
-                        "in|" + dir.absolutePath + "|" + meta.VideoId.lowercase(),
-                        videoFile.length(), keyFile.length(), metaFile.length(),
-                    )
-                    if (!stable ||
-                        !ProtectedPackage.keyLooksComplete(keyFile.length(), header) ||
-                        !ProtectedPackage.payloadReady(videoFile.length(), meta.OriginalSizeBytes, newest, System.currentTimeMillis())
-                    ) {
-                        PackageSettle.defer()
-                        return@forEach
-                    }
+                    if (!videoFile.exists()) return@forEach
+                    // Already-imported packages stay visible even when the key sits in another incoming folder.
                     if (!seen.add(meta.VideoId)) return@forEach
                     out.add(
                         LocalVideo(

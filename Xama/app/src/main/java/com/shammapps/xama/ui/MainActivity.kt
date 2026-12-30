@@ -369,7 +369,7 @@ class MainActivity : AppCompatActivity() {
         val observer = object : android.database.ContentObserver(handler) {
             override fun onChange(selfChange: Boolean) {
                 handler.removeCallbacks(libraryRefresh)
-                handler.postDelayed(libraryRefresh, 700)
+                handler.postDelayed(libraryRefresh, 1200)
             }
         }
         runCatching {
@@ -379,7 +379,12 @@ class MainActivity : AppCompatActivity() {
     }
 
     private val libraryRefresh = Runnable {
-        if (!isFinishing && !isDestroyed && hasLoadedOnce) reloadAsync(force = false)
+        if (isFinishing || isDestroyed || !hasLoadedOnce) return@Runnable
+        if (loading) {
+            observerQueued = true
+            return@Runnable
+        }
+        reloadAsync(force = false)
     }
 
     private fun startScan() {
@@ -427,6 +432,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private var reloadQueued = false
+    private var observerQueued = false
     private var lastWalkMs = 0L
     private var lastWalkItems: List<LocalVideo> = emptyList()
 
@@ -483,10 +489,17 @@ class MainActivity : AppCompatActivity() {
                     publishLibrary(enriched, force = false)
                     if (reloadQueued) {
                         reloadQueued = false
+                        observerQueued = false
                         reloadAsync(force = true)
+                    } else if (observerQueued) {
+                        observerQueued = false
+                        reloadAsync(force = false)
                     } else if (com.shammapps.xama.data.PackageSettle.needsRecheck) {
                         handler.removeCallbacks(libraryRefresh)
-                        handler.postDelayed(libraryRefresh, 3500)
+                        handler.postDelayed(
+                            libraryRefresh,
+                            com.shammapps.xama.data.PackageSettle.recheckDelayMs,
+                        )
                     }
                 }
             } catch (_: Throwable) {
@@ -1351,15 +1364,15 @@ class MainActivity : AppCompatActivity() {
     private fun maybeAskAllFiles() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return
         if (com.shammapps.xama.storage.XamaStorage.hasAllFilesAccess()) return
-        if (prefs.getBoolean("asked_all_files_main", false)) return
-        prefs.edit().putBoolean("asked_all_files_main", true).apply()
+        if (prefs.getBoolean("asked_all_files_0522", false)) return
+        prefs.edit().putBoolean("asked_all_files_0522", true).apply()
         com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
-            .setTitle("Show every video on this phone")
+            .setTitle("Allow all files access")
             .setMessage(
-                "To list videos and music in every folder, including the SD card, X Player needs " +
-                    "“All files access”. On the next screen, switch it on for X Player, then come back."
+                "X Player needs All files access to find videos copied into any folder, including the SD card. " +
+                    "Tap Allow, turn it on, then come back."
             )
-            .setPositiveButton("Open settings") { _, _ ->
+            .setPositiveButton("Allow") { _, _ ->
                 try {
                     startActivity(Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:$packageName")))
                 } catch (_: Exception) {

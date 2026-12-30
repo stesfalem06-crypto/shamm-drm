@@ -20,8 +20,9 @@ class ShammKeyResolver(private val context: Context) {
         val keyFile = located.second
         if (!keyFile.exists() && located.third == null) return null
         val fileBytes = when {
-            keyFile.exists() -> keyFile.readBytes()
-            else -> readUri(located.third!!) ?: return null
+            keyFile.isFile -> keyFile.readBytes()
+            !located.third.isNullOrBlank() && located.third!!.startsWith("content:") -> readUri(located.third!!) ?: return null
+            else -> return null
         }
         val fingerprint = DeviceFingerprint.compute(context)
         // docs/FAMILY_GROUP.md: v1 = raw 60-byte wrap; v2 "SHK2" = per-device wraps, pick ours (fail closed).
@@ -58,24 +59,16 @@ class ShammKeyResolver(private val context: Context) {
         com.shammapps.xama.data.LibraryCache.items.firstOrNull { it.id == videoId && it.filePath.isNotBlank() }
             ?.filePath?.let { File(it).parentFile?.let { parent -> dirs.add(parent) } }
         dirs.addAll(incomingDirs(context))
-        for (dir in dirs.distinctBy { it.absolutePath }) {
-            val video = File(dir, "$videoId.shammvid")
-            val key = File(dir, "$videoId.shammkey")
-            if (video.exists() && key.exists()) return Triple(video, key, contentUri)
-        }
-        if (hintPath.isNotBlank() && File(hintPath).exists()) {
-            val key = File(File(hintPath).parentFile, "$videoId.shammkey")
-            if (key.exists()) return Triple(File(hintPath), key, contentUri)
-        }
+        val unique = dirs.distinctBy { it.absolutePath }
+        val video = unique.map { File(it, "$videoId.shammvid") }.firstOrNull { it.isFile }
+            ?: hintPath.takeIf { it.isNotBlank() }?.let { File(it) }?.takeIf { it.isFile }
+        // 0.5.21 could play when the video and key landed in different incoming folders.
+        val key = unique.map { File(it, "$videoId.shammkey") }.firstOrNull { it.isFile }
+            ?: video?.parentFile?.let { File(it, "$videoId.shammkey") }?.takeIf { it.isFile }
+        if (video != null && key != null) return Triple(video, key, contentUri)
         if (!contentUri.isNullOrBlank()) {
-            val cached = File(context.cacheDir, "pkg-$videoId")
-            cached.mkdirs()
-            val video = File(cached, "$videoId.shammvid")
-            val key = File(cached, "$videoId.shammkey")
-            if (!video.exists() || video.length() == 0L) copyUri(contentUri, video)
             val keyUri = sidecarUri(contentUri, "$videoId.shammkey")
-            if (keyUri != null) copyUri(keyUri, key)
-            if (video.exists() && key.exists()) return Triple(video, key, contentUri)
+            if (keyUri != null) return Triple(video ?: File(hintPath.ifBlank { "$videoId.shammvid" }), File(keyUri), keyUri)
         }
         return null
     }
@@ -112,15 +105,6 @@ class ShammKeyResolver(private val context: Context) {
             }
         } catch (_: Exception) {
             null
-        }
-    }
-
-    private fun copyUri(uri: String, dest: File) {
-        try {
-            context.contentResolver.openInputStream(android.net.Uri.parse(uri))?.use { input ->
-                dest.outputStream().use { output -> input.copyTo(output) }
-            }
-        } catch (_: Exception) {
         }
     }
 

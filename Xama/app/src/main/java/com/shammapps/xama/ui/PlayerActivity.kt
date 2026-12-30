@@ -185,6 +185,8 @@ class PlayerActivity : AppCompatActivity() {
     private lateinit var audioManager: AudioManager
 
     private val handler = Handler(Looper.getMainLooper())
+    private val resolveExecutor = java.util.concurrent.Executors.newSingleThreadExecutor()
+    private var resolveToken = 0
     private val hideControlsRunnable = Runnable { hideControls() }
     private val hideIndicatorsRunnable = Runnable {
         levelIndicator.visibility = View.GONE
@@ -484,6 +486,8 @@ class PlayerActivity : AppCompatActivity() {
         super.onDestroy()
         resumeDialog?.dismiss()
         handler.removeCallbacksAndMessages(null)
+        resolveToken++
+        resolveExecutor.shutdownNow()
         if (receiverRegistered) {
             try { unregisterReceiver(pipReceiver) } catch (_: Exception) {}
             receiverRegistered = false
@@ -737,6 +741,7 @@ class PlayerActivity : AppCompatActivity() {
 
     private fun loadItem(newIndex: Int, initial: Boolean = false, startPositionMs: Long? = null) {
         if (!initial) savePosition()
+        resolveToken++
         releasePlayer()
         index = newIndex.coerceIn(0, playlist.size - 1)
         val item = playlist[index]
@@ -752,46 +757,60 @@ class PlayerActivity : AppCompatActivity() {
         bindTitle(item)
         WatchHistory.record(this, item.id)
 
-        val source: MediaSource = if (item.isEncrypted) {
+        if (item.isEncrypted) {
             if (SecurityGuard.isEnvironmentCompromised(this)) {
                 showErrorMessage("Protected video", "This device can't play protected videos.")
                 return
             }
-            val resolved = ShammKeyResolver(this).resolve(item.id, item.ivBase64 ?: "", item.filePath, item.contentUri)
-            if (resolved == null) {
-                if (initial) {
-                    Toast.makeText(this, "This video isn't licensed for this device.", Toast.LENGTH_LONG).show()
-                    finish()
-                } else {
-                    showErrorMessage("Not licensed", "This video isn't licensed for this device.")
+            val token = ++resolveToken
+            resolveExecutor.execute {
+                val resolved = try {
+                    ShammKeyResolver(this).resolve(item.id, item.ivBase64 ?: "", item.filePath, item.contentUri)
+                } catch (_: Throwable) {
+                    null
                 }
+                runOnUiThread {
+                    if (isFinishing || isDestroyed || token != resolveToken) {
+                        resolved?.contentKey?.let { NativeCrypto.shamm_wipe(it, NativeCrypto.KEY_LEN) }
+                        return@runOnUiThread
+                    }
+                    if (resolved == null) {
+                        if (initial) {
+                            Toast.makeText(this, "This video isn't licensed for this device.", Toast.LENGTH_LONG).show()
+                            finish()
+                        } else {
+                            showErrorMessage("Not licensed", "This video isn't licensed for this device.")
+                        }
+                        return@runOnUiThread
+                    }
+                    contentKey = resolved.contentKey
+                    val factory = DataSource.Factory { ShammDataSource(resolved.contentKey, resolved.iv, this) }
+                    @Suppress("DEPRECATION")
+                    val extractors = DefaultExtractorsFactory().setTextTrackTranscodingEnabled(true)
+                    val playUri = when {
+                        resolved.videoFile.canRead() -> Uri.fromFile(resolved.videoFile)
+                        !resolved.contentUri.isNullOrBlank() -> Uri.parse(resolved.contentUri)
+                        else -> Uri.fromFile(resolved.videoFile)
+                    }
+                    val source = ProgressiveMediaSource.Factory(factory, extractors)
+                        .createMediaSource(MediaItem.fromUri(playUri))
+                    startPrepared(item, source, startPositionMs)
+                }
+            }
+            return
+        }
+        val uri = when {
+            !item.contentUri.isNullOrBlank() -> Uri.parse(item.contentUri)
+            item.filePath.isNotBlank() -> Uri.fromFile(File(item.filePath))
+            else -> {
+                showErrorMessage("File not found", "This video file couldn't be found.")
                 return
             }
-            contentKey = resolved.contentKey
-            val factory = DataSource.Factory { ShammDataSource(resolved.contentKey, resolved.iv, this) }
-            // Embedded subtitle tracks are parsed during extraction so they can be selected
-            // (same behaviour DefaultMediaSourceFactory applies to plain files).
-            @Suppress("DEPRECATION")
-            val extractors = DefaultExtractorsFactory().setTextTrackTranscodingEnabled(true)
-            val playUri = when {
-                resolved.videoFile.canRead() -> Uri.fromFile(resolved.videoFile)
-                !resolved.contentUri.isNullOrBlank() -> Uri.parse(resolved.contentUri)
-                else -> Uri.fromFile(resolved.videoFile)
-            }
-            ProgressiveMediaSource.Factory(factory, extractors)
-                .createMediaSource(MediaItem.fromUri(playUri))
-        } else {
-            val uri = when {
-                !item.contentUri.isNullOrBlank() -> Uri.parse(item.contentUri)
-                item.filePath.isNotBlank() -> Uri.fromFile(File(item.filePath))
-                else -> {
-                    showErrorMessage("File not found", "This video file couldn't be found.")
-                    return
-                }
-            }
-            DefaultMediaSourceFactory(this).createMediaSource(MediaItem.fromUri(uri))
         }
+        startPrepared(item, DefaultMediaSourceFactory(this).createMediaSource(MediaItem.fromUri(uri)), startPositionMs)
+    }
 
+    private fun startPrepared(item: LocalVideo, source: MediaSource, startPositionMs: Long?) {
         val withSubs = externalSubs[item.id]?.let { sub ->
             buildSubtitleSource(sub)?.let { MergingMediaSource(source, it) }
         } ?: source

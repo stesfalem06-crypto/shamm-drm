@@ -30,6 +30,9 @@ class ShammDataSource(
     private var bytesRemaining: Long = 0
     private var streamPosition: Long = 0
     private var scratch = ByteArray(0)
+    private var ahead = ByteArray(0)
+    private var aheadPos = 0
+    private var aheadLen = 0
 
     override fun open(dataSpec: DataSpec): Long {
         uri = dataSpec.uri
@@ -41,7 +44,8 @@ class ShammDataSource(
             val input = FileInputStream(opened.fileDescriptor)
             stream = input
             input.channel.position(dataSpec.position)
-            length = opened.statSize.takeIf { it >= 0 } ?: (input.channel.size() - dataSpec.position)
+            val total = opened.statSize.takeIf { it >= 0 } ?: input.channel.size()
+            length = (total - dataSpec.position).coerceAtLeast(0)
         } else {
             val path = dataSpec.uri.path ?: throw java.io.IOException("Protected file path missing.")
             val f = RandomAccessFile(path, "r")
@@ -50,6 +54,8 @@ class ShammDataSource(
             length = f.length() - dataSpec.position
         }
         streamPosition = dataSpec.position
+        aheadPos = 0
+        aheadLen = 0
         bytesRemaining = if (dataSpec.length != C.LENGTH_UNSET.toLong()) dataSpec.length else length
         transferInitializing(dataSpec)
         transferStarted(dataSpec)
@@ -58,13 +64,25 @@ class ShammDataSource(
 
     override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
         if (bytesRemaining == 0L) return C.RESULT_END_OF_INPUT
-        val toRead = CtrSeek.clampRead(length, bytesRemaining)
-        if (toRead == 0) return C.RESULT_END_OF_INPUT
-        if (scratch.size < CtrSeek.MAX_READ) scratch = ByteArray(CtrSeek.MAX_READ)
+        if (aheadPos >= aheadLen && !fillAhead()) return C.RESULT_END_OF_INPUT
+        val toRead = minOf(length.toLong(), (aheadLen - aheadPos).toLong(), bytesRemaining).toInt()
+        if (toRead <= 0) return C.RESULT_END_OF_INPUT
+        System.arraycopy(ahead, aheadPos, buffer, offset, toRead)
+        aheadPos += toRead
+        streamPosition += toRead
+        bytesRemaining -= toRead
+        bytesTransferred(toRead)
+        return toRead
+    }
 
-        val read = file?.read(scratch, 0, toRead) ?: stream?.read(scratch, 0, toRead) ?: -1
-        if (read == -1) return C.RESULT_END_OF_INPUT
-
+    /** One disk read and one decrypt serve the smaller reads ExoPlayer usually asks for. */
+    private fun fillAhead(): Boolean {
+        if (bytesRemaining <= 0L) return false
+        val want = CtrSeek.clampRead(CtrSeek.MAX_READ, bytesRemaining)
+        if (want <= 0) return false
+        if (scratch.size < want) scratch = ByteArray(CtrSeek.MAX_READ)
+        val read = file?.read(scratch, 0, want) ?: stream?.read(scratch, 0, want) ?: -1
+        if (read <= 0) return false
         val rc = NativeCrypto.shamm_ctr_crypt(
             contentKey, NativeCrypto.KEY_LEN,
             iv, NativeCrypto.IV_LEN,
@@ -72,12 +90,11 @@ class ShammDataSource(
             scratch, read
         )
         if (rc != 0) throw java.io.IOException("Decryption failed (code $rc) - file may be corrupted.")
-
-        System.arraycopy(scratch, 0, buffer, offset, read)
-        streamPosition += read
-        bytesRemaining -= read
-        bytesTransferred(read)
-        return read
+        if (ahead.size < read) ahead = ByteArray(CtrSeek.MAX_READ)
+        System.arraycopy(scratch, 0, ahead, 0, read)
+        aheadPos = 0
+        aheadLen = read
+        return true
     }
 
     override fun getUri(): Uri? = uri
@@ -91,6 +108,10 @@ class ShammDataSource(
         pfd = null
         scratch.fill(0)
         scratch = ByteArray(0)
+        ahead.fill(0)
+        ahead = ByteArray(0)
+        aheadPos = 0
+        aheadLen = 0
         transferEnded()
     }
 }

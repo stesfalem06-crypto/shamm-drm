@@ -96,12 +96,12 @@ object ProtectedLibrary {
             val key = parts["$id.shammkey".lowercase()] ?: parts.values.firstOrNull { it.name.endsWith(".shammkey", true) }
             val metaRow = parts["$id.shammmeta".lowercase()] ?: parts.values.firstOrNull { it.name.endsWith(".shammmeta", true) }
             if (key == null || metaRow == null) {
-                PackageSettle.defer()
+                PackageSettle.defer(ProtectedPackage.idOf(video.name), changing = true)
                 continue
             }
             val meta = readMeta(context, metaRow)
             if (meta == null) {
-                PackageSettle.defer()
+                PackageSettle.defer(ProtectedPackage.idOf(video.name), changing = true)
                 continue
             }
             if (!ready(video, key, metaRow, meta)) continue
@@ -151,13 +151,13 @@ object ProtectedLibrary {
         val folderId = ProtectedPackage.folderKey(video.relative, video.path.substringBeforeLast('/', "")) +
             "|" + ProtectedPackage.idOf(video.name).lowercase()
         val stable = PackageSettle.stable(folderId, videoSize, keySize, metaSize)
-        if (!stable) return false
-        if (!ProtectedPackage.keyLooksComplete(keySize, header)) {
-            PackageSettle.defer()
-            return false
-        }
-        if (!ProtectedPackage.payloadReady(videoSize, meta.OriginalSizeBytes, newest, System.currentTimeMillis())) {
-            PackageSettle.defer()
+        val now = System.currentTimeMillis()
+        val copying = !stable ||
+            ProtectedPackage.keyStillCopying(keySize, header) ||
+            (meta.OriginalSizeBytes > 0L && videoSize < meta.OriginalSizeBytes) ||
+            !ProtectedPackage.payloadReady(videoSize, meta.OriginalSizeBytes, newest, now, stable)
+        if (copying) {
+            PackageSettle.defer(folderId, changing = !stable || !ProtectedPackage.quiet(newest, now))
             return false
         }
         return meta.VideoId.isNotBlank() || ProtectedPackage.idOf(video.name).isNotBlank()

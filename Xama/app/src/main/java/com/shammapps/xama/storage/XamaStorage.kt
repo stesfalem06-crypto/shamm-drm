@@ -314,11 +314,20 @@ object XamaStorage {
                 "mv|" + meta.absolutePath,
                 vid.length(), key.length(), meta.length(),
             )
-            stable &&
-                com.shammapps.xama.data.ProtectedPackage.keyLooksComplete(key.length(), header) &&
-                com.shammapps.xama.data.ProtectedPackage.payloadReady(
-                    vid.length(), parsed.OriginalSizeBytes, newest, System.currentTimeMillis(),
+            val now = System.currentTimeMillis()
+            val copying = !stable ||
+                com.shammapps.xama.data.ProtectedPackage.keyStillCopying(key.length(), header) ||
+                (parsed.OriginalSizeBytes > 0L && vid.length() < parsed.OriginalSizeBytes) ||
+                !com.shammapps.xama.data.ProtectedPackage.payloadReady(
+                    vid.length(), parsed.OriginalSizeBytes, newest, now, stable,
                 )
+            if (copying) {
+                com.shammapps.xama.data.PackageSettle.defer(
+                    "mv|" + meta.absolutePath,
+                    changing = !stable || !com.shammapps.xama.data.ProtectedPackage.quiet(newest, now),
+                )
+            }
+            !copying
         } catch (_: Exception) {
             false
         }
