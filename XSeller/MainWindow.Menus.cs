@@ -34,6 +34,8 @@ public partial class MainWindow
             StatusBar.Visibility = _ui.StatusBarVisible ? Visibility.Visible : Visibility.Collapsed;
             if (Enum.TryParse<SortColumn>(_ui.SortColumn, out var col)) _sort = col;
             _sortDesc = _ui.SortDescending;
+            SortAscMenu.IsChecked = !_sortDesc;
+            SortDescMenu.IsChecked = _sortDesc;
             ApplyPreview(_ui.PreviewVisible);
         }
         finally { _syncingUi = false; }
@@ -114,22 +116,8 @@ public partial class MainWindow
         _dashboardOpen = open;
         ViewDashboardMenu.IsChecked = open;
         DashboardToggle.Content = open ? "Hide Dashboard" : "Dashboard";
-        if (open)
-        {
-            PhonePanel.Visibility = Visibility.Visible;
-            PhoneCol.MinWidth = 250;
-            PhoneCol.Width = new GridLength(Math.Max(250, _ui.DashboardWidth));
-            SplitterCol.Width = new GridLength(4);
-        }
-        else
-        {
-            if (PhoneCol.Width.IsAbsolute && PhoneCol.Width.Value >= 240)
-                _ui.DashboardWidth = PhoneCol.Width.Value;
-            PhonePanel.Visibility = Visibility.Collapsed;
-            PhoneCol.MinWidth = 0;
-            PhoneCol.Width = new GridLength(0);
-            SplitterCol.Width = new GridLength(0);
-        }
+        PhonePanel.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
+        if (open) RefreshTransferCounts();
         if (persist) PersistUiSettings();
     }
 
@@ -200,6 +188,8 @@ public partial class MainWindow
         else if (e.Key == Key.F5) { MenuRefresh_Click(sender, e); e.Handled = true; }
         else if (e.Key == Key.F9) { _ = SendSelectionNow(); e.Handled = true; }
         else if (e.Key == Key.F && ctrl) { SearchBox.Focus(); SearchBox.SelectAll(); e.Handled = true; }
+        else if (e.Key == Key.C && ctrl && !shift && !SearchBox.IsKeyboardFocusWithin && ResultsList.SelectedItems.Count > 0)
+        { CopySelectionFiles(); e.Handled = true; }
         else if (e.Key == Key.N && ctrl) { MenuNewWindow_Click(sender, e); e.Handled = true; }
         else if (e.Key == Key.Escape && SearchBox.IsKeyboardFocusWithin && !string.IsNullOrEmpty(SearchBox.Text))
         { SearchBox.Clear(); e.Handled = true; }
@@ -311,8 +301,112 @@ public partial class MainWindow
         catch (Exception ex) { StatusText.Text = "Copy failed: " + ex.Message; }
     }
 
-    private void MenuCopy_Click(object sender, RoutedEventArgs e) => CopyPaths();
-    private void MenuCut_Click(object sender, RoutedEventArgs e) => CopyPaths();
+    private void MenuCopy_Click(object sender, RoutedEventArgs e) => CopySelectionFiles();
+    private void MenuCut_Click(object sender, RoutedEventArgs e) => CopySelectionFiles();
+
+    private void MenuPaste_Click(object sender, RoutedEventArgs e)
+    {
+        StatusText.Text = "Paste in the destination folder or on the phone shown in Explorer (Ctrl+V).";
+    }
+
+    private void MenuOpenFileList_Click(object sender, RoutedEventArgs e)
+    {
+        var dlg = new OpenFileDialog { Filter = "File list (*.txt;*.csv;*.efu)|*.txt;*.csv;*.efu|All files|*.*", Title = "Open File List" };
+        if (dlg.ShowDialog(this) != true) return;
+        try
+        {
+            var lines = File.ReadAllLines(dlg.FileName)
+                .Select(l => l.Trim().Trim('"'))
+                .Where(l => l.Length > 0 && (File.Exists(l) || Directory.Exists(l)))
+                .ToList();
+            StatusText.Text = lines.Count == 0
+                ? "That file list has no paths X Seller can open."
+                : $"File list: {lines.Count} path(s). First: {lines[0]}";
+            if (lines.Count > 0)
+            {
+                _searchOpt.MatchPath = true;
+                MatchPathMenu.IsChecked = true;
+                SearchBox.Text = Path.GetFileName(lines[0].TrimEnd('\\', '/'));
+            }
+        }
+        catch (Exception ex) { StatusText.Text = "Could not open file list: " + ex.Message; }
+    }
+
+    private void MenuDelete_Click(object sender, RoutedEventArgs e)
+    {
+        var items = SelectedItems();
+        if (items.Count == 0) return;
+        if (MessageBox.Show(this, $"Delete {items.Count} selected item(s) from disk?", "Delete",
+                MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
+            return;
+        var n = 0;
+        foreach (var it in items)
+        {
+            try
+            {
+                if (it.IsFolder) Directory.Delete(it.FilePath, true);
+                else File.Delete(it.FilePath);
+                n++;
+            }
+            catch (Exception ex) { StatusText.Text = "Delete failed: " + ex.Message; }
+        }
+        StatusText.Text = $"Deleted {n} item(s).";
+        MenuRefresh_Click(sender, e);
+    }
+
+    private void MenuRename_Click(object sender, RoutedEventArgs e)
+    {
+        if (ResultsList.SelectedItem is not LibraryItem it) return;
+        var name = Views.AdminWindow.Prompt(this, "Rename:", false, it.Name);
+        if (string.IsNullOrWhiteSpace(name) || name == it.Name) return;
+        try
+        {
+            var dest = Path.Combine(it.Folder, name);
+            if (it.IsFolder) Directory.Move(it.FilePath, dest);
+            else File.Move(it.FilePath, dest);
+            StatusText.Text = "Renamed to " + name;
+            MenuRefresh_Click(sender, e);
+        }
+        catch (Exception ex) { StatusText.Text = "Rename failed: " + ex.Message; }
+    }
+
+    private void MenuHelp_Click(object sender, RoutedEventArgs e)
+    {
+        MessageBox.Show(this,
+            "Type to search file and folder names.\n" +
+            "Search → Match Path also searches parent folders.\n\n" +
+            "Select files, then:\n" +
+            "  F9 or right-click Send to Phone\n" +
+            "  Drag into a folder or a phone in Explorer\n" +
+            "  Ctrl+C, then Ctrl+V in the destination\n\n" +
+            "Plain files copy normally and are not counted.\n" +
+            "Encrypted files need the phone connected. They are counted only after a successful transfer.\n" +
+            "F8 shows the Shop Dashboard and encrypted transfer counts.",
+            "X Seller Help", MessageBoxButton.OK, MessageBoxImage.Information);
+    }
+
+    private void ViewOnTop_Click(object sender, RoutedEventArgs e)
+    {
+        Topmost = ViewOnTopMenu.IsChecked;
+    }
+
+    private void SortAsc_Click(object sender, RoutedEventArgs e)
+    {
+        _sortDesc = false;
+        SortAscMenu.IsChecked = true;
+        SortDescMenu.IsChecked = false;
+        PersistUiSettings();
+        ApplySearch(keepSelection: true);
+    }
+
+    private void SortDesc_Click(object sender, RoutedEventArgs e)
+    {
+        _sortDesc = true;
+        SortAscMenu.IsChecked = false;
+        SortDescMenu.IsChecked = true;
+        PersistUiSettings();
+        ApplySearch(keepSelection: true);
+    }
 
     private void MenuSelectAll_Click(object sender, RoutedEventArgs e) => ResultsList.SelectAll();
 

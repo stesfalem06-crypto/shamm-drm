@@ -28,7 +28,7 @@ public static class SearchEngine
             return path;
         }
 
-        if (!string.IsNullOrEmpty(item.SearchBlob) && !options.MatchCase && !options.MatchDiacritics && !options.EnableRegex)
+        if (!string.IsNullOrEmpty(item.SearchBlob) && !options.MatchCase && !options.MatchDiacritics && !options.EnableRegex && !options.MatchPath)
             return item.SearchBlob;
 
         var name = item.Name ?? "";
@@ -79,6 +79,13 @@ public sealed class SearchQuery
         }
 
         var tokens = raw.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        for (var i = 0; i < tokens.Length; i++)
+        {
+            var token = tokens[i];
+            if (!options.MatchCase) token = token.ToLowerInvariant();
+            if (!options.MatchDiacritics) token = FoldDiacritics(token);
+            tokens[i] = token;
+        }
         return new SearchQuery(options, tokens, null, false, tokens.Length == 0);
     }
 
@@ -88,16 +95,18 @@ public sealed class SearchQuery
         if (_invalidRegex) return false;
 
         var hay = SearchEngine.Haystack(item, _opt);
-        if (!_opt.MatchCase) hay = hay.ToLowerInvariant();
-        if (!_opt.MatchDiacritics) hay = FoldDiacritics(hay);
+        var prepared = !_opt.MatchPath && !_opt.MatchCase && !_opt.MatchDiacritics && !_opt.EnableRegex
+                       && !string.IsNullOrEmpty(item.SearchBlob);
+        if (!prepared)
+        {
+            if (!_opt.MatchCase) hay = hay.ToLowerInvariant();
+            if (!_opt.MatchDiacritics) hay = FoldDiacritics(hay);
+        }
 
         if (_regex != null) return _regex.IsMatch(hay);
 
-        foreach (var rawToken in _tokens)
+        foreach (var token in _tokens)
         {
-            var token = rawToken;
-            if (!_opt.MatchCase) token = token.ToLowerInvariant();
-            if (!_opt.MatchDiacritics) token = FoldDiacritics(token);
             if (!TokenMatches(hay, token)) return false;
         }
         return true;

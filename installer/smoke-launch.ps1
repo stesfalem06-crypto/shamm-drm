@@ -23,6 +23,8 @@ public static class SmokeWin {
   [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint pid);
   [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr hWnd, IntPtr hdcBlt, uint nFlags);
   [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr hWnd, out RECT lpRect);
+  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hWnd);
+  [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
   public struct RECT { public int Left; public int Top; public int Right; public int Bottom; }
 }
 "@
@@ -188,7 +190,32 @@ function Launch-And-Check([string]$arch) {
   $windows = @(Get-AppWindows $proc.Id)
   $main = $windows | Where-Object { $_.Title -eq "X Seller" } | Select-Object -First 1
   try { Save-Screenshot $shot $main } catch { Write-Smoke "Screenshot failed: $($_.Exception.Message)" }
-  Start-Sleep -Seconds 3
+
+  # Exercise search, menus, and the dashboard. A crash here fails the smoke test.
+  try {
+    [void][SmokeWin]::ShowWindow($main.Handle, 9)
+    [void][SmokeWin]::SetForegroundWindow($main.Handle)
+    Start-Sleep -Milliseconds 400
+    [System.Windows.Forms.SendKeys]::SendWait("smoke")
+    Start-Sleep -Milliseconds 600
+    [System.Windows.Forms.SendKeys]::SendWait("{F8}")
+    Start-Sleep -Seconds 1
+    $windowsDash = @(Get-AppWindows $proc.Id)
+    $mainDash = $windowsDash | Where-Object { $_.Title -eq "X Seller" } | Select-Object -First 1
+    $dashShot = Join-Path $OutDir ("dashboard-" + $arch + ".png")
+    try { Save-Screenshot $dashShot $mainDash } catch { Write-Smoke "Dashboard screenshot failed: $($_.Exception.Message)" }
+    [System.Windows.Forms.SendKeys]::SendWait("%s")
+    Start-Sleep -Milliseconds 300
+    [System.Windows.Forms.SendKeys]::SendWait("{ESC}")
+    [System.Windows.Forms.SendKeys]::SendWait("{F8}")
+    Start-Sleep -Milliseconds 400
+    Write-Smoke "$arch exercised search, dashboard, and Search menu"
+  } catch {
+    Write-Smoke "$arch UI exercise error: $($_.Exception.Message)"
+    throw
+  }
+
+  Start-Sleep -Seconds 2
   if ($proc.HasExited) { throw "$arch X Seller window appeared and then the process exited." }
   $windows2 = @(Get-AppWindows $proc.Id)
   if (-not ($windows2 | Where-Object { $_.Title -eq "X Seller" })) { throw "$arch X Seller window disappeared." }

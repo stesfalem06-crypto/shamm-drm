@@ -240,6 +240,38 @@ public class LedgerDatabase
         return results;
     }
 
+    public sealed record ProtectedTransferStats(int AllTime, int Today, List<(string Title, string VideoId, int Count)> PerFile);
+
+    /// <summary>Successful encrypted (.shammvid) transfers already stored in the ledger.</summary>
+    public ProtectedTransferStats GetProtectedTransferStats()
+    {
+        var all = 0;
+        var today = 0;
+        var map = new Dictionary<string, (string Title, int Count)>(StringComparer.OrdinalIgnoreCase);
+        var startLocal = DateTime.Today;
+        using var conn = new SqliteConnection(_connString);
+        conn.Open();
+        var cmd = conn.CreateCommand();
+        cmd.CommandText = "SELECT VideoId, VideoTitle, SentAtUtc, Kind FROM ledger;";
+        using var reader = cmd.ExecuteReader();
+        while (reader.Read())
+        {
+            var kind = reader.IsDBNull(3) ? "protected" : reader.GetString(3);
+            if (!string.Equals(kind, "protected", StringComparison.OrdinalIgnoreCase) &&
+                !string.Equals(kind, "pass-use", StringComparison.OrdinalIgnoreCase)) continue;
+            all++;
+            var sent = DateTime.Parse(reader.GetString(2), null, System.Globalization.DateTimeStyles.RoundtripKind).ToLocalTime();
+            if (sent >= startLocal) today++;
+            var id = reader.GetString(0);
+            var title = reader.GetString(1);
+            if (map.TryGetValue(id, out var cur)) map[id] = (cur.Title, cur.Count + 1);
+            else map[id] = (title, 1);
+        }
+        var per = map.Select(kv => (kv.Value.Title, kv.Key, kv.Value.Count))
+            .OrderByDescending(x => x.Count).ThenBy(x => x.Title).Take(40).ToList();
+        return new ProtectedTransferStats(all, today, per);
+    }
+
     /// <summary>All sales (protected + plain) in [fromUtc, toUtc) for the admin dashboard.</summary>
     public List<LedgerEntry> GetSales(DateTime fromUtc, DateTime toUtc)
     {

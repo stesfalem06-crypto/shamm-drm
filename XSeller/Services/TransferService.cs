@@ -172,6 +172,104 @@ public class TransferService
         }
     }
 
+    /// <summary>
+    /// Write a device-bound package into <paramref name="destFolder"/> using the
+    /// names X Player already reads. Does not touch the ledger; the caller records
+    /// the transfer only after the copy, drag, or paste actually succeeds.
+    /// </summary>
+    public List<string> WriteBoundPackage(LibraryItem item, byte[] fingerprint, string destFolder, string ledgerModel)
+    {
+        var video = item.ToMetadata() ?? throw new InvalidOperationException("Bad encrypted package.");
+        if (!File.Exists(item.FilePath))
+            throw new FileNotFoundException("Encrypted file missing", item.FilePath);
+        Directory.CreateDirectory(destFolder);
+
+        var contentKey = new byte[NativeCrypto.KeyLen];
+        try
+        {
+            if (string.IsNullOrWhiteSpace(video.WrappedContentKeyForShopsBase64))
+                throw new InvalidOperationException("Missing shop key material for this package.");
+            var wrappedShop = Convert.FromBase64String(video.WrappedContentKeyForShopsBase64);
+            var distKey = DistributionKey.Current;
+            var rc = NativeCrypto.shamm_unwrap_key(
+                wrappedShop, (uint)wrappedShop.Length,
+                distKey, NativeCrypto.KeyLen,
+                contentKey, NativeCrypto.KeyLen);
+            if (rc != 0) throw new InvalidOperationException("Could not unlock package for shops.");
+
+            var targetHex = Convert.ToHexString(fingerprint).ToLowerInvariant();
+            var pass = Passes.Instance?.ActiveFor(targetHex);
+            var memberList = FamilyGroups.Instance?.RecipientsFor(targetHex, ledgerModel)
+                             ?? new List<(string DeviceIdHex, string Model)> { (targetHex, ledgerModel) };
+            if (!memberList.Any(r => r.DeviceIdHex == targetHex))
+                memberList = memberList.Append((targetHex, ledgerModel)).ToList();
+            var recipFp = memberList.Select(r => (MultiRecipientKey.FingerprintFromHex(r.DeviceIdHex), r.DeviceIdHex)).ToList();
+            var useV2 = memberList.Count > 1 || pass != null || FamilyGroups.Instance?.ForDevice(targetHex) != null;
+            var keyBytes = MultiRecipientKey.Build(contentKey, recipFp, forceV2: useV2);
+
+            var written = new List<string>();
+            var vidDest = Path.Combine(destFolder, video.VideoId + ".shammvid");
+            var keyDest = Path.Combine(destFolder, video.VideoId + ".shammkey");
+            var thumbDest = Path.Combine(destFolder, video.VideoId + ".shammthumb");
+            var metaDest = Path.Combine(destFolder, video.VideoId + ".shammmeta");
+
+            File.Copy(item.FilePath, vidDest, true);
+            written.Add(vidDest);
+            File.WriteAllBytes(keyDest, keyBytes);
+            written.Add(keyDest);
+
+            var thumbSrc = Path.ChangeExtension(item.FilePath, ".shammthumb");
+            if (File.Exists(thumbSrc))
+            {
+                File.Copy(thumbSrc, thumbDest, true);
+                written.Add(thumbDest);
+            }
+            else if (!string.IsNullOrWhiteSpace(video.PosterBase64))
+            {
+                try
+                {
+                    File.WriteAllBytes(thumbDest, Convert.FromBase64String(video.PosterBase64));
+                    written.Add(thumbDest);
+                }
+                catch { /* poster is optional */ }
+            }
+
+            // Metadata last: X Player ignores a package until this file is present.
+            File.WriteAllText(metaDest, System.Text.Json.JsonSerializer.Serialize(video));
+            written.Add(metaDest);
+            return written;
+        }
+        finally
+        {
+            NativeCrypto.shamm_wipe(contentKey, NativeCrypto.KeyLen);
+        }
+    }
+
+    /// <summary>Record one successful encrypted transfer. Call only after the files landed.</summary>
+    public void RecordProtectedTransfer(LibraryItem item, string ledgerSerial, string ledgerModel, byte[] fingerprint)
+    {
+        var video = item.ToMetadata() ?? throw new InvalidOperationException("Bad encrypted package.");
+        var targetHex = Convert.ToHexString(fingerprint).ToLowerInvariant();
+        var pass = Passes.Instance?.ActiveFor(targetHex);
+        var memberList = FamilyGroups.Instance?.RecipientsFor(targetHex, ledgerModel)
+                         ?? new List<(string DeviceIdHex, string Model)> { (targetHex, ledgerModel) };
+        lock (LedgerGate) _ledger.RecordTransfer(new LedgerEntry
+        {
+            VideoId = video.VideoId,
+            VideoTitle = video.Title,
+            DeviceSerial = ledgerSerial,
+            DeviceModel = pass != null ? $"{ledgerModel} · pass #{pass.Id}"
+                : (memberList.Count > 1 ? $"{ledgerModel} · family×{memberList.Count}" : ledgerModel),
+            TokenPrice = pass == null ? video.TokenPrice : 0,
+            SentAtUtc = DateTime.UtcNow,
+            UserId = Session.UserId,
+            UserName = Session.UserName,
+            ShopId = Session.ShopId,
+            Kind = pass == null ? "protected" : "pass-use",
+            Category = "protected",
+        });
+    }
+
     /// <summary>Copy any item to a USB drive / folder. Encrypted packages include .shammmeta.</summary>
     public void CopyToFolder(LibraryItem item, string destFolder)
     {

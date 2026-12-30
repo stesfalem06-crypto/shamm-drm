@@ -99,6 +99,7 @@ public partial class MainWindow : Window
             ApplyFilterFromSettings();
             RefreshDebt();
             ApplyDashboard(_ui.DashboardOpen, persist: false);
+            RefreshTransferCounts();
         }
         catch (Exception ex) { StartupLog.Write(ex, "MainWindow settings"); }
 
@@ -534,6 +535,8 @@ public partial class MainWindow : Window
         else if (e.Key == Key.Enter && ctrl) { OpenItems(SelectedItems()); e.Handled = true; }
         else if (e.Key == Key.Enter) { QueueSelection(); e.Handled = true; }
         else if (e.Key == Key.C && ctrl && shift) { CopyPaths(); e.Handled = true; }
+        else if (e.Key == Key.C && ctrl) { CopySelectionFiles(); e.Handled = true; }
+        else if (e.Key == Key.V && ctrl) { MenuPaste_Click(sender, e); e.Handled = true; }
         else if (e.Key == Key.A && ctrl) { ResultsList.SelectAll(); e.Handled = true; }
         else if (e.Key == Key.Escape || (e.Key == Key.F && ctrl)) { SearchBox.Focus(); SearchBox.SelectAll(); e.Handled = true; }
         else if (!ctrl && e.Key is >= Key.A and <= Key.Z or >= Key.D0 and <= Key.D9 or Key.Space or Key.Back)
@@ -788,7 +791,7 @@ public partial class MainWindow : Window
         AdminButton.Visibility = Session.IsAdmin ? Visibility.Visible : Visibility.Collapsed;
         AdminMenu.Visibility = Session.IsAdmin ? Visibility.Visible : Visibility.Collapsed;
         SetPriceMenu.Visibility = Session.IsAdmin ? Visibility.Visible : Visibility.Collapsed;
-        UserMenu.Header = on ? Session.UserName + (Session.IsAdmin ? " (admin)" : "") : "Accounts off";
+        UserMenu.Content = on ? Session.UserName + (Session.IsAdmin ? " (admin)" : "") : "Accounts off";
     }
 
     private bool SignIn(bool allowCancel)
@@ -925,7 +928,7 @@ public partial class MainWindow : Window
             StatusText.Text = $"Sent {sent} file transfer(s) to {results.Length} phone(s)"
                               + (failed > 0 ? $" · {failed} failed" : "")
                               + (dropped.Count > 0 ? $" · disconnected: {string.Join(", ", dropped)}" : "") + ".";
-            if (items.Any(i => i.IsEncrypted)) RefreshDebt();
+            if (items.Any(i => i.IsEncrypted)) { RefreshDebt(); RefreshTransferCounts(); }
             return failed == 0 && dropped.Count == 0;
         }
         catch (Exception ex)
@@ -960,10 +963,20 @@ public partial class MainWindow : Window
         if (wpf.ShowDialog() != true) return;
         try
         {
-            _transfer.CopyToFolder(item, wpf.FolderName);
-            StatusText.Text = item.IsEncrypted
-                ? $"Copied protected package to {wpf.FolderName} (includes metadata)."
-                : $"Copied open file to {wpf.FolderName}.";
+            if (item.IsEncrypted)
+            {
+                var phone = RequireBoundPhone();
+                _transfer.WriteBoundPackage(item, phone.Fingerprint, wpf.FolderName, phone.Model);
+                _transfer.RecordProtectedTransfer(item, phone.Serial, phone.Model, phone.Fingerprint);
+                RefreshDebt();
+                RefreshTransferCounts();
+                StatusText.Text = $"Copied encrypted package for {phone.Model} to {wpf.FolderName}.";
+            }
+            else
+            {
+                _transfer.CopyToFolder(item, wpf.FolderName);
+                StatusText.Text = $"Copied open file to {wpf.FolderName}.";
+            }
         }
         catch (Exception ex)
         {

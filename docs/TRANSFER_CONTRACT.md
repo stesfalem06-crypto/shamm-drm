@@ -124,11 +124,12 @@ including a phone volume in Explorer. X Seller does not rename the
 destination folder. The package files keep the `<VideoId>.*` names wherever
 they land.
 
-X Seller counts the encrypted transfer when the drop is accepted, or when a
-paste target reads the file list from the clipboard. Copying to the clipboard
-and never pasting is not counted. If the same clipboard is pasted twice, each
-paste that reads the list is a separate transfer and is counted separately,
-because each paste is a new copy of the files.
+X Seller counts the encrypted transfer when the drop is accepted. A cancelled
+drag is not counted. A clipboard copy is counted once, when a paste target
+first reads the file list. Copying to the clipboard and never pasting is not
+counted. Pasting that same clipboard again does not count a second time,
+because Windows may read the file list more than once for a single paste.
+Copying the files again is a new transfer.
 
 ## What X Player must do
 
@@ -198,7 +199,7 @@ is the rule already used for billing.
 - X Seller cannot see a paste that happens entirely inside another program
   except by noticing that the clipboard file list was read. A clipboard
   manager that reads the file list can look like a paste. The dashboard count
-  follows that read.
+  follows the first read of that clipboard copy.
 - Android may hide `Android/data` from the storage walk. Shop copies should
   land in shared folders such as Download, Movies, or a folder the shopkeeper
   picks in Explorer.

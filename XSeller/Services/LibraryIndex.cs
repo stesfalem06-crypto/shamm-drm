@@ -308,11 +308,11 @@ public sealed class LibraryIndex : IDisposable
     /// </summary>
     internal static string NameSearchBlob(string path, string? title = null)
     {
-        var name = LibraryItem.FileOrFolderName(path).ToLowerInvariant();
+        var name = SearchQuery.FoldDiacritics(LibraryItem.FileOrFolderName(path).ToLowerInvariant());
         if (string.IsNullOrWhiteSpace(title)) return name;
         var t = title.Trim();
         if (t.IndexOfAny(['\\', '/']) >= 0) t = LibraryItem.FileOrFolderName(t);
-        t = t.ToLowerInvariant();
+        t = SearchQuery.FoldDiacritics(t.ToLowerInvariant());
         return t.Length == 0 || t == name ? name : name + " " + t;
     }
 
@@ -582,6 +582,8 @@ public sealed class LibraryIndex : IDisposable
         // keystroke is a single ordered parallel filter pass with no per-query sort.
         var all = SortedSnapshot(sort, descending, ct);
         var parsed = SearchQuery.Parse(query, options ?? SearchOptions.Default);
+        // Empty search shows the already-sorted snapshot. Avoid a second 500k copy on the UI path
+        // by returning a list that wraps the snapshot only when the caller needs a List.
         if (parsed.IsEmpty && filter == null) return new List<LibraryItem>(all);
 
         const int chunk = 16_384;

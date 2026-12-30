@@ -10,7 +10,7 @@ namespace XSeller.Services;
 /// </summary>
 public static class LibraryRootsStore
 {
-    public const int CurrentVersion = 1;
+    public const int CurrentVersion = 2;
 
     public static string StorePath => Path.Combine(FirstRunBootstrap.DocsRoot, "library-roots.json");
 
@@ -74,6 +74,19 @@ public static class LibraryRootsStore
         AddIfPresent(Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "XamaMaster", "Library"));
 
+        // Everything indexes local drives. Do the same without requiring admin:
+        // walk every ready fixed drive the current user can read. Inaccessible
+        // folders are skipped by the scanner.
+        try
+        {
+            foreach (var drive in DriveInfo.GetDrives())
+            {
+                if (drive.DriveType != DriveType.Fixed || !drive.IsReady) continue;
+                AddIfPresent(drive.RootDirectory.FullName);
+            }
+        }
+        catch { }
+
         return list;
     }
 
@@ -101,7 +114,16 @@ public static class LibraryRootsStore
                 Save(seeded);
                 return seeded;
             }
-            return Normalize(doc.Roots);
+            var roots = Normalize(doc.Roots);
+            // 0.5.3: existing shops only indexed a few user folders. Add fixed drives once.
+            if (doc.Version < 2)
+            {
+                foreach (var drive in DefaultRoots())
+                    if (!roots.Any(r => string.Equals(r, drive, StringComparison.OrdinalIgnoreCase)))
+                        roots.Add(drive);
+                Save(roots);
+            }
+            return roots;
         }
         catch
         {
