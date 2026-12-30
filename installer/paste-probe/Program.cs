@@ -68,7 +68,7 @@ static class Program
         File.WriteAllText(src, "xseller paste probe");
 
         var data = new ProbeData(src, Log);
-        Clipboard.SetDataObject(data, true);
+        Clipboard.SetDataObject(data, false);
         Log("clipboard set");
 
         // These reads are what Explorer does to enable Paste, and what a
@@ -83,6 +83,26 @@ static class Program
             return 2;
         }
         data.ArmPasteWatch();
+        Log("clipboard still has file drop=" + Clipboard.ContainsFileDropList());
+
+        // Control: a normal file-drop clipboard, pasted by the shell. This checks
+        // that the runner can paste files at all.
+        var controlDir = Path.Combine(work, "control");
+        Directory.CreateDirectory(controlDir);
+        var controlList = new StringCollection { src };
+        Clipboard.SetFileDropList(controlList);
+        ShellPasteClipboard(controlDir, Log);
+        var controlFile = Path.Combine(controlDir, "probe-movie.txt");
+        var controlDeadline = DateTime.UtcNow.AddSeconds(10);
+        while (DateTime.UtcNow < controlDeadline && !File.Exists(controlFile))
+        {
+            Application.DoEvents();
+            Thread.Sleep(200);
+        }
+        Log("control shell paste arrived=" + File.Exists(controlFile));
+
+        Clipboard.SetDataObject(data, false);
+        Log("custom clipboard file drop=" + Clipboard.ContainsFileDropList());
 
         Process.Start(new ProcessStartInfo("explorer.exe", destDir) { UseShellExecute = true });
         Thread.Sleep(2000);
@@ -91,14 +111,20 @@ static class Program
         var destFile = Path.Combine(destDir, "probe-movie.txt");
         var deadline = DateTime.UtcNow.AddSeconds(12);
         while (DateTime.UtcNow < deadline && !File.Exists(destFile))
-            Thread.Sleep(250);
+        {
+            Application.DoEvents();
+            Thread.Sleep(200);
+        }
         if (!File.Exists(destFile))
         {
             Log("Explorer Ctrl+V did not land the file; invoking the folder Paste verb on the clipboard object");
             ShellPasteClipboard(destDir, Log);
             deadline = DateTime.UtcNow.AddSeconds(15);
             while (DateTime.UtcNow < deadline && !File.Exists(destFile))
-                Thread.Sleep(250);
+            {
+                Application.DoEvents();
+                Thread.Sleep(200);
+            }
         }
 
         var arrived = File.Exists(destFile) && new FileInfo(destFile).Length == new FileInfo(src).Length;
