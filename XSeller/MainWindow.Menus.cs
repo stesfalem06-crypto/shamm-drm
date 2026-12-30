@@ -385,6 +385,16 @@ public partial class MainWindow
             "X Seller Help", MessageBoxButton.OK, MessageBoxImage.Information);
     }
 
+    private void MenuSearchSyntax_Click(object sender, RoutedEventArgs e)
+    {
+        MessageBox.Show(this,
+            "Words are matched together. movie 2024 finds names that contain both.\n" +
+            "* and ? are wildcards. *.mp4 matches names that end in .mp4.\n" +
+            "Search → Match Path also searches parent folder names.\n" +
+            "Search → Enable Regex treats the box as a regular expression.",
+            "Search Syntax", MessageBoxButton.OK, MessageBoxImage.Information);
+    }
+
     private void ViewOnTop_Click(object sender, RoutedEventArgs e)
     {
         Topmost = ViewOnTopMenu.IsChecked;

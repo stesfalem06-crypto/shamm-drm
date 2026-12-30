@@ -1,9 +1,10 @@
-using System.Collections.Specialized;
 using System.IO;
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Input;
 using XSeller.Models;
 using XSeller.Services;
+using XSeller.Views;
 
 namespace XSeller;
 
@@ -11,6 +12,7 @@ public partial class MainWindow
 {
     private Point _dragStart;
     private bool _dragArmed;
+    private bool _staging;
 
     private sealed class BoundPhone
     {
@@ -24,6 +26,7 @@ public partial class MainWindow
         public string[] Paths = [];
         public List<LibraryItem> Encrypted = new();
         public BoundPhone? Phone;
+        public string? StageDir;
     }
 
     private void RefreshTransferCounts()
@@ -52,20 +55,20 @@ public partial class MainWindow
 
     private void ResultsList_PreviewMouseMove(object sender, MouseEventArgs e)
     {
-        if (!_dragArmed || e.LeftButton != MouseButtonState.Pressed) return;
+        if (!_dragArmed || e.LeftButton != MouseButtonState.Pressed || _staging) return;
         var pos = e.GetPosition(null);
         if (Math.Abs(pos.X - _dragStart.X) < SystemParameters.MinimumHorizontalDragDistance &&
             Math.Abs(pos.Y - _dragStart.Y) < SystemParameters.MinimumVerticalDragDistance)
             return;
         _dragArmed = false;
         if (ResultsList.SelectedItems.Count == 0) return;
-        StartFileDrag();
+        _ = StartFileDragAsync();
     }
 
-    private void StartFileDrag()
+    private async Task StartFileDragAsync()
     {
         StagedDrop staged;
-        try { staged = StageSelection(); }
+        try { staged = await StageSelectionAsync(); }
         catch (Exception ex)
         {
             StatusText.Text = ex.Message;
@@ -73,29 +76,35 @@ public partial class MainWindow
         }
         if (staged.Paths.Length == 0) return;
 
-        var data = new DataObject();
-        data.SetData(DataFormats.FileDrop, staged.Paths);
-        DragDropEffects effect;
-        try { effect = DragDrop.DoDragDrop(ResultsList, data, DragDropEffects.Copy); }
+        var data = new ShellTransferData(staged.Paths);
+        try { DragDrop.DoDragDrop(ResultsList, data, DragDropEffects.Copy); }
         catch (Exception ex)
         {
             StatusText.Text = "Drag failed: " + ex.Message;
+            DropStaging.ScheduleDelete(staged.StageDir, TimeSpan.FromMinutes(2));
             return;
         }
 
-        if (effect == DragDropEffects.None)
+        // DoDragDrop returning Copy only means a target accepted the drop.
+        // A large MTP copy can still be running, and a cancelled drop can report Copy.
+        // Count only when the shell wrote Paste Succeeded or Performed DropEffect.
+        if (!data.CompletedSuccessfully)
         {
-            StatusText.Text = "Drag cancelled. Nothing was counted.";
+            StatusText.Text = data.ReportedFailure
+                ? "Drag did not finish. Nothing was counted."
+                : "Windows did not confirm that the copy finished. Nothing was counted.";
+            DropStaging.ScheduleDelete(staged.StageDir, TimeSpan.FromMinutes(10));
             return;
         }
         FinishEncryptedDrop(staged, "Dropped");
+        DropStaging.ScheduleDelete(staged.StageDir, TimeSpan.FromMinutes(10));
     }
 
-    private void CopySelectionFiles()
+    private async void CopySelectionFiles()
     {
         if (SearchBox.IsKeyboardFocusWithin) return;
         StagedDrop staged;
-        try { staged = StageSelection(); }
+        try { staged = await StageSelectionAsync(); }
         catch (Exception ex)
         {
             StatusText.Text = ex.Message;
@@ -107,18 +116,18 @@ public partial class MainWindow
             return;
         }
 
-        var counted = 0;
-        var data = new PasteCountData(staged.Paths, () =>
-        {
-            if (Interlocked.Exchange(ref counted, 1) != 0) return;
-            Dispatcher.BeginInvoke(() => FinishEncryptedDrop(staged, "Pasted"));
-        });
+        var data = new ShellTransferData(staged.Paths, () =>
+            Dispatcher.BeginInvoke(() =>
+            {
+                FinishEncryptedDrop(staged, "Pasted");
+                DropStaging.ScheduleDelete(staged.StageDir, TimeSpan.FromMinutes(10));
+            }));
         try
         {
             Clipboard.SetDataObject(data, true);
             var enc = staged.Encrypted.Count;
             StatusText.Text = enc > 0
-                ? $"Copied {staged.Paths.Length} item(s). Paste into the folder or phone. Encrypted files count when pasted."
+                ? $"Copied {staged.Paths.Length} item(s) for {staged.Phone?.Model}. Paste into the folder or phone. Encrypted files count only after Windows confirms the paste finished."
                 : $"Copied {staged.Paths.Length} item(s). Paste into the destination folder.";
         }
         catch (Exception ex) { StatusText.Text = "Copy failed: " + ex.Message; }
@@ -146,8 +155,9 @@ public partial class MainWindow
         StatusText.Text = $"{verb} {staged.Paths.Length} item(s). Counted {ok} encrypted transfer(s) for {staged.Phone.Model}.";
     }
 
-    private StagedDrop StageSelection()
+    private async Task<StagedDrop> StageSelectionAsync()
     {
+        if (_staging) throw new InvalidOperationException("A copy is already being prepared.");
         var items = SelectedItems();
         if (items.Count == 0) return new StagedDrop();
 
@@ -160,34 +170,60 @@ public partial class MainWindow
 
         BoundPhone? phone = null;
         if (encrypted.Count > 0)
+            phone = ChooseBoundPhone();
+
+        _staging = true;
+        StatusText.Text = "Preparing files…";
+        try
         {
-            phone = RequireBoundPhone();
+            return await Task.Run(() => StageSelection(items, encrypted, phone));
+        }
+        finally { _staging = false; }
+    }
+
+    private StagedDrop StageSelection(List<LibraryItem> items, List<LibraryItem> encrypted, BoundPhone? phone)
+    {
+        var needStage = items.Any(i => i.IsFolder || i.IsEncrypted);
+        string? stageRoot = null;
+        if (needStage)
+        {
+            var bytes = encrypted.Sum(i => Math.Max(0, i.SizeBytes));
+            foreach (var folder in items.Where(i => i.IsFolder))
+                bytes += FolderBytes(folder.FilePath);
+            DropStaging.EnsureSpace(bytes);
+            stageRoot = DropStaging.NewStageDir();
         }
 
-        var stageRoot = Path.Combine(Path.GetTempPath(), "XSellerDrop", Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(stageRoot);
         var paths = new List<string>();
-        foreach (var item in items)
+        try
         {
-            if (item.IsFolder)
+            foreach (var item in items)
             {
-                var dest = Path.Combine(stageRoot, SafeName(item.Name));
-                StageFolder(item.FilePath, dest, phone);
-                paths.Add(dest);
+                if (item.IsFolder)
+                {
+                    var dest = Path.Combine(stageRoot!, SafeName(item.Name));
+                    StageFolder(item.FilePath, dest, phone);
+                    paths.Add(dest);
+                }
+                else if (item.IsEncrypted)
+                {
+                    _transfer.WriteBoundPackage(item, phone!.Fingerprint, stageRoot!, phone.Model);
+                    paths.Add(Path.Combine(stageRoot!, item.Id + ".shammvid"));
+                    paths.Add(Path.Combine(stageRoot!, item.Id + ".shammkey"));
+                    var thumb = Path.Combine(stageRoot!, item.Id + ".shammthumb");
+                    if (File.Exists(thumb)) paths.Add(thumb);
+                    paths.Add(Path.Combine(stageRoot!, item.Id + ".shammmeta"));
+                }
+                else if (File.Exists(item.FilePath))
+                {
+                    paths.Add(item.FilePath);
+                }
             }
-            else if (item.IsEncrypted)
-            {
-                _transfer.WriteBoundPackage(item, phone!.Fingerprint, stageRoot, phone.Model);
-                paths.Add(Path.Combine(stageRoot, item.Id + ".shammvid"));
-                paths.Add(Path.Combine(stageRoot, item.Id + ".shammkey"));
-                var thumb = Path.Combine(stageRoot, item.Id + ".shammthumb");
-                if (File.Exists(thumb)) paths.Add(thumb);
-                paths.Add(Path.Combine(stageRoot, item.Id + ".shammmeta"));
-            }
-            else if (File.Exists(item.FilePath))
-            {
-                paths.Add(item.FilePath);
-            }
+        }
+        catch
+        {
+            DropStaging.DeleteStage(stageRoot);
+            throw;
         }
 
         return new StagedDrop
@@ -195,16 +231,28 @@ public partial class MainWindow
             Paths = paths.Where(p => File.Exists(p) || Directory.Exists(p)).Distinct(StringComparer.OrdinalIgnoreCase).ToArray(),
             Encrypted = encrypted,
             Phone = phone,
+            StageDir = stageRoot,
         };
     }
 
-    private BoundPhone RequireBoundPhone()
+    private BoundPhone ChooseBoundPhone()
     {
-        EnsureReadyPhonesTicked();
-        var row = _deviceRows.FirstOrDefault(r => r.IsChecked && r.IsReady)
-                  ?? _deviceRows.FirstOrDefault(r => r.IsReady);
-        if (row == null)
+        var ready = _deviceRows.Where(r => r.IsReady).ToList();
+        if (ready.Count == 0)
             throw new InvalidOperationException("Connect the phone and open X Player once before copying an encrypted file.");
+
+        DeviceRow row;
+        if (ready.Count == 1)
+        {
+            row = ready[0];
+        }
+        else
+        {
+            var picked = AskPhone(ready);
+            if (picked == null)
+                throw new InvalidOperationException("Encrypted copy cancelled. Choose the phone that will play the file.");
+            row = picked;
+        }
 
         byte[]? fp = null;
         try
@@ -221,16 +269,34 @@ public partial class MainWindow
         if (fp == null || fp.Length == 0)
             throw new InvalidOperationException("Open X Player once on " + row.Model + " so this phone can be identified, then copy again.");
 
-        var ready = _deviceRows.Count(r => r.IsChecked && r.IsReady);
-        if (ready > 1)
-            StatusText.Text = "Encrypted copy is bound to " + row.Model + ".";
-
+        StatusText.Text = "Encrypted copy is for " + row.Model + ".";
         return new BoundPhone
         {
             Fingerprint = fp,
             Serial = string.IsNullOrWhiteSpace(row.LedgerSerial) ? row.Serial : row.LedgerSerial,
             Model = row.Model,
         };
+    }
+
+    private DeviceRow? AskPhone(List<DeviceRow> ready)
+    {
+        DeviceRow? chosen = null;
+        var win = Ui.Dialog("Choose the phone", 420, 320, this);
+        var list = new ListBox { MinHeight = 160, Margin = new Thickness(0, 0, 0, 8) };
+        foreach (var row in ready)
+            list.Items.Add(row.Model + "  ·  " + row.Transport);
+        list.SelectedIndex = 0;
+        win.Content = Ui.Stack(
+            Ui.Text("Several phones are connected. The encrypted file will play only on the phone you choose."),
+            list,
+            Ui.Row(
+                Ui.Button("Use this phone", (_, _) =>
+                {
+                    if (list.SelectedIndex >= 0) chosen = ready[list.SelectedIndex];
+                    win.DialogResult = chosen != null;
+                }, true),
+                Ui.Button("Cancel", (_, _) => win.DialogResult = false)));
+        return win.ShowDialog() == true ? chosen : null;
     }
 
     private List<LibraryItem> FindEncryptedInside(string folder)
@@ -248,6 +314,7 @@ public partial class MainWindow
                 if (meta == null || string.IsNullOrWhiteSpace(meta.VideoId)) continue;
                 var vid = Path.Combine(Path.GetDirectoryName(metaPath) ?? folder, meta.VideoId + ".shammvid");
                 if (!File.Exists(vid)) continue;
+                var info = new FileInfo(vid);
                 found.Add(new LibraryItem
                 {
                     Id = meta.VideoId,
@@ -257,6 +324,7 @@ public partial class MainWindow
                     IsEncrypted = true,
                     TokenPrice = meta.TokenPrice,
                     IsVertical = meta.IsVertical,
+                    SizeBytes = info.Length,
                     IvBase64 = meta.IvBase64,
                     WrappedContentKeyForShopsBase64 = meta.WrappedContentKeyForShopsBase64,
                     PosterBase64 = meta.PosterBase64,
@@ -299,10 +367,22 @@ public partial class MainWindow
                 ext.Equals(".shammthumb", StringComparison.OrdinalIgnoreCase))
                 continue;
             var rel = Path.GetRelativePath(source, file);
-            var target = Path.Combine(dest, rel);
-            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-            File.Copy(file, target, true);
+            DropStaging.PlaceFile(file, Path.Combine(dest, rel));
         }
+    }
+
+    private static long FolderBytes(string folder)
+    {
+        try
+        {
+            long n = 0;
+            foreach (var file in Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories))
+            {
+                try { n += new FileInfo(file).Length; } catch { }
+            }
+            return n;
+        }
+        catch { return 0; }
     }
 
     private static string SafeName(string name)
@@ -310,50 +390,5 @@ public partial class MainWindow
         foreach (var c in Path.GetInvalidFileNameChars())
             name = name.Replace(c, '_');
         return string.IsNullOrWhiteSpace(name) ? "folder" : name;
-    }
-
-    /// <summary>Counts an encrypted clipboard copy the first time a paste target reads the files.</summary>
-    private sealed class PasteCountData : System.Windows.IDataObject
-    {
-        private readonly DataObject _inner = new();
-        private readonly Action _onRead;
-        private int _seen;
-
-        public PasteCountData(string[] paths, Action onRead)
-        {
-            _onRead = onRead;
-            var list = new StringCollection();
-            list.AddRange(paths);
-            _inner.SetFileDropList(list);
-        }
-
-        public object? GetData(string format) => GetData(format, true);
-
-        public object? GetData(Type format) => GetData(format.FullName ?? format.Name, true);
-
-        public object? GetData(string format, bool autoConvert)
-        {
-            var data = _inner.GetData(format, autoConvert);
-            if (IsFileDrop(format) && Interlocked.Exchange(ref _seen, 1) == 0)
-            {
-                try { _onRead(); } catch { }
-            }
-            return data;
-        }
-
-        public bool GetDataPresent(string format) => _inner.GetDataPresent(format);
-        public bool GetDataPresent(Type format) => _inner.GetDataPresent(format);
-        public bool GetDataPresent(string format, bool autoConvert) => _inner.GetDataPresent(format, autoConvert);
-        public string[] GetFormats() => _inner.GetFormats();
-        public string[] GetFormats(bool autoConvert) => _inner.GetFormats(autoConvert);
-        public void SetData(object data) => _inner.SetData(data);
-        public void SetData(string format, object data) => _inner.SetData(format, data);
-        public void SetData(Type format, object data) => _inner.SetData(format, data);
-        public void SetData(string format, object data, bool autoConvert) => _inner.SetData(format, data, autoConvert);
-
-        private static bool IsFileDrop(string format) =>
-            string.Equals(format, DataFormats.FileDrop, StringComparison.OrdinalIgnoreCase) ||
-            string.Equals(format, "FileDrop", StringComparison.OrdinalIgnoreCase) ||
-            string.Equals(format, "FileNameW", StringComparison.OrdinalIgnoreCase);
     }
 }

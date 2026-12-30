@@ -213,7 +213,7 @@ public class TransferService
             var thumbDest = Path.Combine(destFolder, video.VideoId + ".shammthumb");
             var metaDest = Path.Combine(destFolder, video.VideoId + ".shammmeta");
 
-            File.Copy(item.FilePath, vidDest, true);
+            DropStaging.PlaceFile(item.FilePath, vidDest);
             written.Add(vidDest);
             File.WriteAllBytes(keyDest, keyBytes);
             written.Add(keyDest);
@@ -221,7 +221,7 @@ public class TransferService
             var thumbSrc = Path.ChangeExtension(item.FilePath, ".shammthumb");
             if (File.Exists(thumbSrc))
             {
-                File.Copy(thumbSrc, thumbDest, true);
+                DropStaging.PlaceFile(thumbSrc, thumbDest);
                 written.Add(thumbDest);
             }
             else if (!string.IsNullOrWhiteSpace(video.PosterBase64))

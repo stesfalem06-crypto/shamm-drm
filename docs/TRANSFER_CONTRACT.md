@@ -42,9 +42,10 @@ The fingerprint is the same value X Seller already uses:
 X Seller issues that device key at transfer time. A drag or a paste does not
 tell X Seller which folder will receive the files, so the shopkeeper must have
 the receiving phone connected, with X Player opened once, before copying an
-encrypted file. X Seller binds the key to the checked phone. If several phones
-are checked, the key is bound to the first checked phone, and the status line
-says which phone that is. A weekly pass or a family group still adds the same
+encrypted file. X Seller binds the key to the phone the shopkeeper chooses. If more than one
+ready phone is connected, X Seller asks which phone and does not pick one
+silently. If the shopkeeper cancels that choice, nothing is copied and nothing
+is counted. A weekly pass or a family group still adds the same
 extra recipients the Send path already writes (`SHK2`, see
 `docs/FAMILY_GROUP.md`).
 
@@ -77,17 +78,19 @@ still be present because older players ignore unknown use of that field and
 playback uses `.shammkey`. X Seller must not add a raw content key or a
 phone-unbound key.
 
-Write order for a folder copy, a drag, or a paste:
-
-1. `<VideoId>.shammvid`
-2. `<VideoId>.shammkey`
-3. `<VideoId>.shammthumb` if a poster exists
-4. `<VideoId>.shammmeta` last
+When X Seller writes a folder itself, it writes `.shammmeta` last. Explorer
+does not keep that order. A drag or paste gives Explorer a file-drop list, and
+Explorer copies those files in its own order. `.shammmeta` can appear in the
+destination folder before `.shammvid` has finished copying.
 
 X Player must ignore a package until `.shammmeta` is present and the matching
-`.shammvid` and `.shammkey` sit in the same folder. The current importer
-already waits about 3 seconds after the last write so a half-copied MTP file
-is not imported. Keep that guard.
+`.shammvid` and `.shammkey` sit in the same folder. Presence of `.shammmeta`
+is not enough. `.shammvid` must exist and its byte length must stay unchanged
+across the settle delay, so a half-copied movie is not imported. `OriginalSizeBytes`
+in `.shammmeta` is the original plaintext size, not the `.shammvid` length, so
+those two numbers are not required to match. `.shammkey` must be a complete
+v1 key (60 bytes) or a complete `SHK2` key. The current importer already waits
+about 3 seconds after the last write. Keep that guard, and add the size check.
 
 Sidecar files (`.shammkey`, `.shammmeta`, `.shammthumb`) stay hidden from the
 plain-video list. They are not separate movies.
@@ -124,12 +127,14 @@ including a phone volume in Explorer. X Seller does not rename the
 destination folder. The package files keep the `<VideoId>.*` names wherever
 they land.
 
-X Seller counts the encrypted transfer when the drop is accepted. A cancelled
-drag is not counted. A clipboard copy is counted once, when a paste target
-first reads the file list. Copying to the clipboard and never pasting is not
-counted. Pasting that same clipboard again does not count a second time,
-because Windows may read the file list more than once for a single paste.
-Copying the files again is a new transfer.
+Reading the file list is not a finished transfer. Explorer reads the clipboard
+to enable Paste, and clipboard history reads it too. X Seller counts an
+encrypted drag or paste only when Windows reports that the copy finished, by
+setting `Paste Succeeded` or `Performed DropEffect` to copy or move on the
+data object. Ctrl+C, opening a menu, and a clipboard read do not count and do
+not write the ledger. If Windows never sends that completion signal, X Seller
+does not count the transfer. A cancelled drag is not counted. Copying the
+files again and completing another paste is a new transfer.
 
 ## What X Player must do
 
@@ -196,10 +201,12 @@ is the rule already used for billing.
   dropped.
 - The key opens on the bound phone, and on family-group phones when a family
   key was issued. It does not open on an unrelated phone.
-- X Seller cannot see a paste that happens entirely inside another program
-  except by noticing that the clipboard file list was read. A clipboard
-  manager that reads the file list can look like a paste. The dashboard count
-  follows the first read of that clipboard copy.
+- Drag and paste are counted only when the shell reports that the copy
+  finished. A target that copies the files but never sets `Paste Succeeded`
+  or `Performed DropEffect` leaves the transfer uncounted.
+- Right-click Send still writes the billing ledger after the push finishes.
+  A completed drag or paste of an encrypted file writes the same kind of
+  ledger row.
 - Android may hide `Android/data` from the storage walk. Shop copies should
   land in shared folders such as Download, Movies, or a folder the shopkeeper
   picks in Explorer.

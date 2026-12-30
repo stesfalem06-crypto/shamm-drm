@@ -100,6 +100,7 @@ public partial class MainWindow : Window
             RefreshDebt();
             ApplyDashboard(_ui.DashboardOpen, persist: false);
             RefreshTransferCounts();
+            DropStaging.CleanupOld(TimeSpan.FromHours(6));
         }
         catch (Exception ex) { StartupLog.Write(ex, "MainWindow settings"); }
 
@@ -965,7 +966,7 @@ public partial class MainWindow : Window
         {
             if (item.IsEncrypted)
             {
-                var phone = RequireBoundPhone();
+                var phone = ChooseBoundPhone();
                 _transfer.WriteBoundPackage(item, phone.Fingerprint, wpf.FolderName, phone.Model);
                 _transfer.RecordProtectedTransfer(item, phone.Serial, phone.Model, phone.Fingerprint);
                 RefreshDebt();

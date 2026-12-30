@@ -234,6 +234,18 @@ if (!(Test-Path $settings)) {
 }
 
 try {
+  Write-Smoke "Search benchmark on a 500,000-item index"
+  $benchOut = Join-Path $OutDir "search-bench.txt"
+  dotnet run -c Release --project (Join-Path $PSScriptRoot "search-bench\search-bench.csproj") | Tee-Object -FilePath $benchOut
+  if ($LASTEXITCODE -ne 0) { throw "Search benchmark failed." }
+
+  Write-Smoke "Explorer paste probe"
+  dotnet run -c Release --project (Join-Path $PSScriptRoot "paste-probe\paste-probe.csproj") -- $OutDir
+  if ($LASTEXITCODE -ne 0) { throw "Paste probe failed with exit $LASTEXITCODE." }
+  if (Test-Path (Join-Path $OutDir "paste-probe.log")) {
+    Get-Content (Join-Path $OutDir "paste-probe.log") | ForEach-Object { Write-Smoke $_ }
+  }
+
   Stop-XSeller
   Install-Setup $X64Setup "x64"
   Launch-And-Check "x64"

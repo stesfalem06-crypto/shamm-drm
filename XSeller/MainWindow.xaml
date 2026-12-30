@@ -84,6 +84,7 @@
             </MenuItem>
             <MenuItem Header="_Help">
                 <MenuItem Header="X Seller _Help" InputGestureText="F1" Click="MenuHelp_Click"/>
+                <MenuItem Header="Search _Syntax" Click="MenuSearchSyntax_Click"/>
                 <MenuItem Header="_About X Seller" InputGestureText="Ctrl+F1" Click="MenuAbout_Click"/>
             </MenuItem>
         </Menu>
