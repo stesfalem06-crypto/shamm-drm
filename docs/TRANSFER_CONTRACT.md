@@ -1,0 +1,206 @@
+# X Seller transfer contract (0.5.3)
+
+This is the contract between X Seller and X Player (Xama) for shop transfers.
+X Seller 0.5.3 writes packages that match this document. X Player should keep
+reading the formats below so phones that already have an older X Player still
+play packages sent the old way.
+
+Crypto is unchanged. X Seller still unwraps the shop key with `shamm_crypto`,
+derives the phone key from the phone fingerprint, and wraps a device key.
+The content key is never written in the clear, and the shop-wrapped key from
+`.shammmeta` is never copied onto the phone.
+
+## What the shopkeeper can do
+
+After a search, one or many files and folders can leave X Seller in three ways:
+
+1. Right-click **Send to Phone**, or F9.
+2. Drag from the results list into a folder, including a Windows Explorer
+   window and a phone shown in Explorer.
+3. Ctrl+C in X Seller, then Ctrl+V in the destination folder.
+
+Plain files and folders copy as ordinary files. They are not encrypted-transfer
+counts.
+
+An encrypted file is counted once, and only after that transfer succeeds.
+A cancelled drag, a failed copy, or a copy that never starts is not counted.
+Sending the same encrypted file again is a new successful transfer and counts
+again.
+
+## Why a phone must be known before an encrypted file can be copied
+
+`.shammvid` is encrypted with a content key. X Player can open it only when a
+matching `.shammkey` is beside it (or already imported) and that key unwraps
+with **this** phone's fingerprint.
+
+The fingerprint is the same value X Seller already uses:
+
+- USB debugging: `SHA-256(androidId|abi)` read over adb.
+- File transfer (MTP): `deviceId` from `xama-device.json`. See
+  `docs/XAMA_DEVICE_FILE.md`.
+
+X Seller issues that device key at transfer time. A drag or a paste does not
+tell X Seller which folder will receive the files, so the shopkeeper must have
+the receiving phone connected, with X Player opened once, before copying an
+encrypted file. X Seller binds the key to the checked phone. If several phones
+are checked, the key is bound to the first checked phone, and the status line
+says which phone that is. A weekly pass or a family group still adds the same
+extra recipients the Send path already writes (`SHK2`, see
+`docs/FAMILY_GROUP.md`).
+
+If no ready phone identity is available, X Seller refuses the encrypted copy
+and leaves plain files copyable. It does not drop a `.shammvid` without a
+device key, and it does not write a key that any phone could open.
+
+A package copied onto a PC folder or a USB stick is playable only after those
+same files are on the phone they were bound to. Another phone cannot unwrap
+that key. That is the existing DRM rule.
+
+## Package files
+
+For each encrypted item, every method writes the same four names X Player
+already understands. `<VideoId>` is the id inside `.shammmeta`, not the movie
+title.
+
+| File | Required | Contents |
+| --- | --- | --- |
+| `<VideoId>.shammvid` | yes | Encrypted payload. Unchanged bytes from the shop library. |
+| `<VideoId>.shammkey` | yes | Device-bound key. v1 is the raw 60-byte wrap. v2 starts with `SHK2`. Same bytes `TransferService` already builds. |
+| `<VideoId>.shammthumb` | no | Public JPEG poster. Missing poster is not an error. |
+| `<VideoId>.shammmeta` | yes | UTF-8 JSON `VideoMetadata`. Written last. |
+
+`.shammmeta` keeps the fields X Player already reads: `VideoId`, `Title`,
+`IvBase64`, `IsVertical`, `OriginalFileName`, `OriginalSizeBytes`,
+`EncryptedAtUtc`, `TokenPrice`, optional `PosterBase64`, optional
+`ContentType` (`pdf`). The shop wrap `WrappedContentKeyForShopsBase64` may
+still be present because older players ignore unknown use of that field and
+playback uses `.shammkey`. X Seller must not add a raw content key or a
+phone-unbound key.
+
+Write order for a folder copy, a drag, or a paste:
+
+1. `<VideoId>.shammvid`
+2. `<VideoId>.shammkey`
+3. `<VideoId>.shammthumb` if a poster exists
+4. `<VideoId>.shammmeta` last
+
+X Player must ignore a package until `.shammmeta` is present and the matching
+`.shammvid` and `.shammkey` sit in the same folder. The current importer
+already waits about 3 seconds after the last write so a half-copied MTP file
+is not imported. Keep that guard.
+
+Sidecar files (`.shammkey`, `.shammmeta`, `.shammthumb`) stay hidden from the
+plain-video list. They are not separate movies.
+
+## Where the files land
+
+### Send to Phone (unchanged destination)
+
+Right-click Send and F9 keep the current destinations so older phones still
+receive the package:
+
+- Protected package: first writable of `Download/XamaIncoming/` and
+  `Android/media/com.shammapps.xama/incoming/`.
+- Plain video: `Movies/Xama/`.
+- Plain audio: `Music/Xama/`.
+- Other plain files: `Download/Xama/`.
+
+The ledger row is written only after the protected parts, including
+`.shammmeta`, have been pushed.
+
+### Drag and drop, and copy and paste
+
+X Seller puts a file-drop list on the drag or the clipboard:
+
+- Plain file: the original path and original file name.
+- Folder: the original folder. Encrypted files found inside that folder are
+  not left as bare `.shammvid` files. X Seller stages a folder copy in which
+  each encrypted file is replaced by its four package files, using the names
+  above, in the same relative folder.
+- Encrypted file: a staged folder that contains the four package files.
+
+Windows then copies those paths to whatever folder the shopkeeper chose,
+including a phone volume in Explorer. X Seller does not rename the
+destination folder. The package files keep the `<VideoId>.*` names wherever
+they land.
+
+X Seller counts the encrypted transfer when the drop is accepted, or when a
+paste target reads the file list from the clipboard. Copying to the clipboard
+and never pasting is not counted. If the same clipboard is pasted twice, each
+paste that reads the list is a separate transfer and is counted separately,
+because each paste is a new copy of the files.
+
+## What X Player must do
+
+Keep the current key check. Playback still fails closed when `.shammkey` is
+missing, truncated, or bound to another phone.
+
+On library refresh, find a complete package in the folder where it landed,
+not only in `Download/XamaIncoming` and the app incoming folder. A complete
+package is `<VideoId>.shammmeta` with `<VideoId>.shammvid` and
+`<VideoId>.shammkey` in the same directory. `<VideoId>.shammthumb` is optional.
+
+Current X Player already does part of this on the slow walk:
+`walkStorage` collects `.shammmeta` files and `XamaStorage.importPackages`
+moves a package only when the video and key sit beside the metadata. That
+walk covers the receive folders even when "Scan all" is off, and every
+mounted volume when "Scan all" is on and the app can read storage.
+
+For drag and drop to feel reliable, the X Player update on
+`cursor/xama-ratings-comments-614d` should also:
+
+1. Look for `.shammmeta` on the normal refresh, including MediaStore and the
+   folders a shop copy commonly uses: `Download`, `Movies`, `Music`,
+   `Documents`, the storage root, and the same folders on the SD card.
+   Do not require the shopkeeper to drop only into `Download/XamaIncoming`.
+2. Import a package only when `.shammvid` and `.shammkey` are both present
+   next to `.shammmeta`. Leave an incomplete set alone.
+3. After import, play with the existing resolver: select this phone's wrap
+   from a v1 or `SHK2` key, derive the device key, unwrap, decrypt. Do not
+   add a new key format.
+4. Show the imported title from `.shammmeta`, and the poster from
+   `<VideoId>.shammthumb` or `PosterBase64`.
+5. Treat a plain file copied by drag or paste as a normal video or audio
+   file. Plain files have no sidecars.
+6. Keep reading packages that Send still writes into `Download/XamaIncoming`
+   and `Android/media/com.shammapps.xama/incoming/`.
+
+Until that refresh is on the phone, a package dropped outside the folders the
+installed X Player already walks may sit on the phone without appearing in
+the library. Dropping into `Download/XamaIncoming` remains visible to current
+players. Opening X Player and allowing storage access is still required for
+the walk.
+
+## Counting rules inside X Seller
+
+The Shop Dashboard encrypted-transfer figures (all time, today, per file)
+count ledger rows whose kind is `protected` or `pass-use`. Both are encrypted
+`.shammvid` transfers. A weekly-pass play is still an encrypted transfer.
+
+These do not increment that count:
+
+- plain files and folders
+- trailer and sport-pack sync
+- a drag the shopkeeper cancels
+- a send or copy that throws before the package is complete
+- encrypted copy refused because no phone identity was available
+
+Right-click Send keeps writing the ledger only after a successful push, which
+is the rule already used for billing.
+
+## Limits
+
+- Encrypted drag, copy, and paste need the receiving phone connected and
+  identified. The key cannot be chosen after the files have already been
+  dropped.
+- The key opens on the bound phone, and on family-group phones when a family
+  key was issued. It does not open on an unrelated phone.
+- X Seller cannot see a paste that happens entirely inside another program
+  except by noticing that the clipboard file list was read. A clipboard
+  manager that reads the file list can look like a paste. The dashboard count
+  follows that read.
+- Android may hide `Android/data` from the storage walk. Shop copies should
+  land in shared folders such as Download, Movies, or a folder the shopkeeper
+  picks in Explorer.
+- This contract does not change `shamm_crypto`, the `.shammvid` layout, or
+  the v1 / `SHK2` key layout.
