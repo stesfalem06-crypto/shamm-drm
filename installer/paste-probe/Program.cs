@@ -32,13 +32,16 @@ static class Program
         }
     }
 
-    static void ShellPaste(string destDir, string src)
+    static void ShellPasteClipboard(string destDir, Action<string> log)
     {
         var shellType = Type.GetTypeFromProgID("Shell.Application");
-        if (shellType == null) return;
+        if (shellType == null) { log("Shell.Application is not available"); return; }
         dynamic shell = Activator.CreateInstance(shellType)!;
         var folder = shell.NameSpace(destDir);
-        folder.CopyHere(src, 16); // 16 = yes to all
+        // Paste the clipboard object. Do not CopyHere the source path: that
+        // would copy the file without asking our data object anything.
+        folder.Self.InvokeVerb("paste");
+        log("invoked Explorer Paste on the destination folder");
     }
 
     [STAThread]
@@ -47,6 +50,7 @@ static class Program
         var outDir = args.Length > 0 ? args[0] : Path.GetTempPath();
         Directory.CreateDirectory(outDir);
         var logPath = Path.Combine(outDir, "paste-probe.log");
+        if (File.Exists(logPath)) File.Delete(logPath);
         void Log(string line)
         {
             var text = DateTime.Now.ToString("HH:mm:ss") + "  " + line;
@@ -78,6 +82,7 @@ static class Program
             Log("FAIL: reading the clipboard looked like a finished paste");
             return 2;
         }
+        data.ArmPasteWatch();
 
         Process.Start(new ProcessStartInfo("explorer.exe", destDir) { UseShellExecute = true });
         Thread.Sleep(2000);
@@ -89,9 +94,9 @@ static class Program
             Thread.Sleep(250);
         if (!File.Exists(destFile))
         {
-            Log("Explorer Ctrl+V did not land the file; trying Shell.Application paste");
-            ShellPaste(destDir, src);
-            deadline = DateTime.UtcNow.AddSeconds(12);
+            Log("Explorer Ctrl+V did not land the file; invoking the folder Paste verb on the clipboard object");
+            ShellPasteClipboard(destDir, Log);
+            deadline = DateTime.UtcNow.AddSeconds(15);
             while (DateTime.UtcNow < deadline && !File.Exists(destFile))
                 Thread.Sleep(250);
         }
@@ -115,6 +120,11 @@ static class Program
             Log("FAIL: Explorer paste did not land the file");
             return 3;
         }
+        if (!data.FileDropReadsDuringPaste)
+        {
+            Log("FAIL: the file arrived without the paste reading this clipboard object");
+            return 4;
+        }
         if (!data.Completed)
         {
             Log("NOTE: Explorer pasted the file but did not set Paste Succeeded or Performed DropEffect");
@@ -134,6 +144,8 @@ sealed class ProbeData : IDataObject
     public bool Completed { get; private set; }
     public int LastEffect { get; private set; } = -1;
     public List<string> SetCalls { get; } = new();
+    public bool FileDropReadsDuringPaste { get; private set; }
+    private bool _armed;
 
     public ProbeData(string path, Action<string> log)
     {
@@ -144,9 +156,15 @@ sealed class ProbeData : IDataObject
 
     public object? GetData(string format) => GetData(format, true);
     public object? GetData(Type format) => GetData(format.FullName ?? format.Name, true);
+    public void ArmPasteWatch() => _armed = true;
+
     public object? GetData(string format, bool autoConvert)
     {
         _log("GetData " + format);
+        if (_armed && (format.Equals("FileDrop", StringComparison.OrdinalIgnoreCase) ||
+                       format.Equals("FileNameW", StringComparison.OrdinalIgnoreCase) ||
+                       format.Equals(System.Windows.Forms.DataFormats.FileDrop, StringComparison.OrdinalIgnoreCase)))
+            FileDropReadsDuringPaste = true;
         return _inner.GetData(format, autoConvert);
     }
 
