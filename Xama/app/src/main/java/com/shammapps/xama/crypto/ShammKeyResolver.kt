@@ -14,6 +14,36 @@ class ShammKeyResolver(private val context: Context) {
         val contentUri: String? = null,
     )
 
+    /** True when this phone can unwrap [keyBytes]. Does not return the content key. */
+    fun unwrapsOnThisPhone(keyBytes: ByteArray): Boolean {
+        val fingerprint = DeviceFingerprint.compute(context)
+        val wrapped = selectWrap(keyBytes, fingerprint) ?: run {
+            fingerprint.fill(0)
+            return false
+        }
+        val deviceKey = ByteArray(NativeCrypto.KEY_LEN)
+        val contentKey = ByteArray(NativeCrypto.KEY_LEN)
+        return try {
+            val rc1 = NativeCrypto.shamm_derive_device_key(
+                fingerprint, fingerprint.size, deviceKey, NativeCrypto.KEY_LEN
+            )
+            if (rc1 != 0) return false
+            val rc2 = NativeCrypto.shamm_unwrap_key(
+                wrapped, wrapped.size, deviceKey, NativeCrypto.KEY_LEN, contentKey, NativeCrypto.KEY_LEN
+            )
+            rc2 == 0
+        } catch (_: Throwable) {
+            false
+        } finally {
+            NativeCrypto.shamm_wipe(deviceKey, NativeCrypto.KEY_LEN)
+            NativeCrypto.shamm_wipe(contentKey, NativeCrypto.KEY_LEN)
+            deviceKey.fill(0)
+            contentKey.fill(0)
+            fingerprint.fill(0)
+            wrapped.fill(0)
+        }
+    }
+
     fun resolve(videoId: String, ivBase64: String, hintPath: String = "", contentUri: String? = null): ResolvedVideo? {
         val located = locate(videoId, hintPath, contentUri) ?: return null
         val videoFile = located.first

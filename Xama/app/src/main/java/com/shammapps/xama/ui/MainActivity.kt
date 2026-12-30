@@ -305,6 +305,7 @@ class MainActivity : AppCompatActivity() {
             val app = applicationContext
             Thread({
                 try { com.shammapps.xama.storage.XamaStorage.writeDeviceIdentity(app, force = true) } catch (_: Exception) {}
+                try { com.shammapps.xama.data.ReceiptStore.publishExisting(app) } catch (_: Exception) {}
             }, "xama-identity").start()
         }
 

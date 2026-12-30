@@ -258,7 +258,9 @@ object XamaStorage {
                 if (!packageSettled(meta, vid, key)) continue
                 dest.mkdirs()
                 val parts = listOf(vid, key, File(dir, "$base.shammthumb"), meta).filter { it.exists() }
+                val vidSize = vid.length()
                 for (f in parts) moveInto(f, File(dest, f.name))
+                com.shammapps.xama.data.ReceiptStore.noteFile(context, base, File(dest, "$base.shammkey").takeIf { it.isFile } ?: key, vidSize)
             } catch (_: Exception) {
             }
         }
@@ -286,6 +288,7 @@ object XamaStorage {
             if (!vid.exists() || !key.exists()) continue
             if (!packageSettled(meta, vid, key)) continue
             val parts = listOf(vid, key, File(src, "$base.shammthumb"), meta).filter { it.exists() }
+            val vidSize = vid.length()
             for (f in parts) {
                 val target = File(dest, f.name)
                 try {
@@ -297,6 +300,9 @@ object XamaStorage {
                 } catch (_: Exception) {
                 }
             }
+            com.shammapps.xama.data.ReceiptStore.noteFile(
+                context, base, File(dest, "$base.shammkey").takeIf { it.isFile } ?: key, vidSize,
+            )
         }
     }
 

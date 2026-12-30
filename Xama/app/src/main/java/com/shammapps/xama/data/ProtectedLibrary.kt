@@ -106,6 +106,7 @@ object ProtectedLibrary {
             }
             if (!ready(video, key, metaRow, meta)) continue
             val videoId = meta.VideoId.ifBlank { id }
+            noteReceipt(context, videoId, key, video)
             val folder = LibraryPaths.folderLabel(video.path, video.relative, null, video.volume, primary)
             out.add(
                 LocalVideo(
@@ -161,6 +162,19 @@ object ProtectedLibrary {
             return false
         }
         return meta.VideoId.isNotBlank() || ProtectedPackage.idOf(video.name).isNotBlank()
+    }
+
+    private fun noteReceipt(context: Context, videoId: String, key: Row, video: Row) {
+        try {
+            val bytes = when {
+                key.path.isNotBlank() && File(key.path).canRead() -> File(key.path).readBytes()
+                !key.uri.isNullOrBlank() -> context.contentResolver.openInputStream(Uri.parse(key.uri))?.use { it.readBytes() }
+                else -> null
+            } ?: return
+            val size = video.path.takeIf { it.isNotBlank() }?.let { File(it) }?.takeIf { it.isFile }?.length() ?: video.size
+            ReceiptStore.note(context, videoId, bytes, size)
+        } catch (_: Exception) {
+        }
     }
 
     private fun posterBeside(videoPath: String, videoId: String): String? {

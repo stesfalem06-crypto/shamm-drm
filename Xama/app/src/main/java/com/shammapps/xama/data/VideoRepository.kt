@@ -118,6 +118,12 @@ class VideoRepository(private val context: Context) {
                     if (!videoFile.exists()) return@forEach
                     // Already-imported packages stay visible even when the key sits in another incoming folder.
                     if (!seen.add(meta.VideoId)) return@forEach
+                    val keyFile = dirs.asSequence()
+                        .map { File(it, "${meta.VideoId}.shammkey") }
+                        .firstOrNull { it.isFile }
+                    if (keyFile != null) {
+                        ReceiptStore.noteFile(context, meta.VideoId, keyFile, videoFile.length())
+                    }
                     out.add(
                         LocalVideo(
                             id = meta.VideoId,

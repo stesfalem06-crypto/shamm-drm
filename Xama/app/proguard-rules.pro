@@ -10,6 +10,8 @@
 -keep class com.shammapps.xama.storage.StorageScanner$FileEntry { *; }
 -keep class com.shammapps.xama.storage.XamaStorage$Identity { *; }
 -keep class com.shammapps.xama.data.PlaybackPositions$Entry { *; }
+-keep class com.shammapps.xama.data.ReceiptLedger$Receipt { *; }
+-keep class com.shammapps.xama.data.ReceiptLedger$FileDoc { *; }
 # Sport pack JSON is read by Gson field name. R8 must not rename these fields.
 -keep class com.shammapps.xama.sport.** { *; }
 -keepclassmembers class * {
