@@ -484,6 +484,9 @@ class MainActivity : AppCompatActivity() {
                     if (reloadQueued) {
                         reloadQueued = false
                         reloadAsync(force = true)
+                    } else if (com.shammapps.xama.data.PackageSettle.needsRecheck) {
+                        handler.removeCallbacks(libraryRefresh)
+                        handler.postDelayed(libraryRefresh, 3500)
                     }
                 }
             } catch (_: Throwable) {

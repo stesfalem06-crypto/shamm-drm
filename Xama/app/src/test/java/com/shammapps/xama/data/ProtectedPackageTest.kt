@@ -19,5 +19,16 @@ class ProtectedPackageTest {
         assertTrue(ProtectedPackage.complete(listOf("vid42"), names))
         assertFalse(ProtectedPackage.complete(listOf("vid42"), setOf("vid42.shammvid", "vid42.shammkey")))
         assertEquals("movies/holiday", ProtectedPackage.folderKey("Movies/Holiday/", null))
+        assertEquals("movies/holiday/night", ProtectedPackage.folderKey("Movies/Holiday/Night/", null))
+    }
+
+    @Test
+    fun payloadWaitsForExpectedSizeAndAQuietCopy() {
+        val now = 10_000L
+        assertFalse(ProtectedPackage.payloadReady(500, 1000, now - 5_000, now))
+        assertFalse(ProtectedPackage.payloadReady(1000, 1000, now - 500, now))
+        assertTrue(ProtectedPackage.payloadReady(1000, 1000, now - 5_000, now))
+        assertTrue(ProtectedPackage.keyLooksComplete(60, null))
+        assertFalse(ProtectedPackage.keyLooksComplete(40, null))
     }
 }

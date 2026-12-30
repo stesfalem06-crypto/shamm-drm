@@ -255,8 +255,7 @@ object XamaStorage {
                 val vid = File(dir, "$base.shammvid")
                 val key = File(dir, "$base.shammkey")
                 if (!vid.exists() || !key.exists()) continue
-                val now = System.currentTimeMillis()
-                if (listOf(meta, vid, key).any { now - it.lastModified() < 3_000 }) continue
+                if (!packageSettled(meta, vid, key)) continue
                 dest.mkdirs()
                 val parts = listOf(vid, key, File(dir, "$base.shammthumb"), meta).filter { it.exists() }
                 for (f in parts) moveInto(f, File(dest, f.name))
@@ -279,19 +278,49 @@ object XamaStorage {
         val files = src.listFiles { f -> f.isFile && f.extension.lowercase() in PACKAGE_EXTS } ?: return
         if (files.isEmpty()) return
         dest.mkdirs()
-        val ordered = files.sortedBy { if (it.extension.equals("shammmeta", true)) 1 else 0 }
-        for (f in ordered) {
-            // Skip files still being written by MTP (modified in the last few seconds).
-            if (System.currentTimeMillis() - f.lastModified() < 3_000) continue
-            val target = File(dest, f.name)
-            try {
-                if (target.exists()) target.delete()
-                if (!f.renameTo(target)) {
-                    f.copyTo(target, overwrite = true)
-                    if (target.length() == f.length()) f.delete()
+        val metas = files.filter { it.extension.equals("shammmeta", true) }
+        for (meta in metas) {
+            val base = meta.nameWithoutExtension
+            val vid = File(src, "$base.shammvid")
+            val key = File(src, "$base.shammkey")
+            if (!vid.exists() || !key.exists()) continue
+            if (!packageSettled(meta, vid, key)) continue
+            val parts = listOf(vid, key, File(src, "$base.shammthumb"), meta).filter { it.exists() }
+            for (f in parts) {
+                val target = File(dest, f.name)
+                try {
+                    if (target.exists()) target.delete()
+                    if (!f.renameTo(target)) {
+                        f.copyTo(target, overwrite = true)
+                        if (target.length() == f.length()) f.delete()
+                    }
+                } catch (_: Exception) {
                 }
-            } catch (_: Exception) {
             }
+        }
+    }
+
+    /** Move or list a package only after the payload size matches metadata and the files stop growing. */
+    private fun packageSettled(meta: File, vid: File, key: File): Boolean {
+        return try {
+            val parsed = GsonBuilder().create().fromJson(meta.readText(), com.shammapps.xama.data.ShammMeta::class.java)
+            val header = key.inputStream().use { input ->
+                val buf = ByteArray(8)
+                val n = input.read(buf)
+                if (n > 0) buf.copyOf(n) else null
+            }
+            val newest = maxOf(meta.lastModified(), vid.lastModified(), key.lastModified())
+            val stable = com.shammapps.xama.data.PackageSettle.stable(
+                "mv|" + meta.absolutePath,
+                vid.length(), key.length(), meta.length(),
+            )
+            stable &&
+                com.shammapps.xama.data.ProtectedPackage.keyLooksComplete(key.length(), header) &&
+                com.shammapps.xama.data.ProtectedPackage.payloadReady(
+                    vid.length(), parsed.OriginalSizeBytes, newest, System.currentTimeMillis(),
+                )
+        } catch (_: Exception) {
+            false
         }
     }
 }

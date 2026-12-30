@@ -31,7 +31,7 @@ object ProtectedLibrary {
         for (root in roots) {
             for (name in names) {
                 val dir = if (name.isBlank()) root else File(root, name)
-                collectPackages(dir, files, depth = if (name.isBlank()) 1 else 3)
+                collectPackages(dir, files, depth = if (name.isBlank()) 4 else 6)
             }
         }
         return files.map { file ->
@@ -95,10 +95,16 @@ object ProtectedLibrary {
             val id = ProtectedPackage.idOf(video.name)
             val key = parts["$id.shammkey".lowercase()] ?: parts.values.firstOrNull { it.name.endsWith(".shammkey", true) }
             val metaRow = parts["$id.shammmeta".lowercase()] ?: parts.values.firstOrNull { it.name.endsWith(".shammmeta", true) }
-            if (key == null || metaRow == null) continue
-            val newest = listOf(video.date, key.date, metaRow.date).maxOrNull() ?: 0L
-            if (newest > 0L && System.currentTimeMillis() / 1000 - newest < 3L) continue
-            val meta = readMeta(context, metaRow) ?: continue
+            if (key == null || metaRow == null) {
+                PackageSettle.defer()
+                continue
+            }
+            val meta = readMeta(context, metaRow)
+            if (meta == null) {
+                PackageSettle.defer()
+                continue
+            }
+            if (!ready(video, key, metaRow, meta)) continue
             val videoId = meta.VideoId.ifBlank { id }
             val folder = LibraryPaths.folderLabel(video.path, video.relative, null, video.volume, primary)
             out.add(
@@ -120,6 +126,41 @@ object ProtectedLibrary {
             )
         }
         return out
+    }
+
+    private fun ready(video: Row, key: Row, metaRow: Row, meta: ShammMeta): Boolean {
+        val videoFile = video.path.takeIf { it.isNotBlank() }?.let { File(it) }
+        val keyFile = key.path.takeIf { it.isNotBlank() }?.let { File(it) }
+        val metaFile = metaRow.path.takeIf { it.isNotBlank() }?.let { File(it) }
+        val videoSize = videoFile?.takeIf { it.isFile }?.length() ?: video.size
+        val keySize = keyFile?.takeIf { it.isFile }?.length() ?: key.size
+        val metaSize = metaFile?.takeIf { it.isFile }?.length() ?: metaRow.size
+        val newest = listOfNotNull(
+            videoFile?.takeIf { it.isFile }?.lastModified(),
+            keyFile?.takeIf { it.isFile }?.lastModified(),
+            metaFile?.takeIf { it.isFile }?.lastModified(),
+            video.date.takeIf { it > 0 }?.times(1000),
+            key.date.takeIf { it > 0 }?.times(1000),
+            metaRow.date.takeIf { it > 0 }?.times(1000),
+        ).maxOrNull() ?: 0L
+        val header = keyFile?.takeIf { it.isFile && it.canRead() }?.inputStream()?.use { input ->
+            val buf = ByteArray(8)
+            val n = input.read(buf)
+            if (n > 0) buf.copyOf(n) else null
+        }
+        val folderId = ProtectedPackage.folderKey(video.relative, video.path.substringBeforeLast('/', "")) +
+            "|" + ProtectedPackage.idOf(video.name).lowercase()
+        val stable = PackageSettle.stable(folderId, videoSize, keySize, metaSize)
+        if (!stable) return false
+        if (!ProtectedPackage.keyLooksComplete(keySize, header)) {
+            PackageSettle.defer()
+            return false
+        }
+        if (!ProtectedPackage.payloadReady(videoSize, meta.OriginalSizeBytes, newest, System.currentTimeMillis())) {
+            PackageSettle.defer()
+            return false
+        }
+        return meta.VideoId.isNotBlank() || ProtectedPackage.idOf(video.name).isNotBlank()
     }
 
     private fun posterBeside(videoPath: String, videoId: String): String? {
