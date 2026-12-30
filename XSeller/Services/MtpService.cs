@@ -78,14 +78,61 @@ public sealed class MtpService : IDisposable
             return true;
         });
 
-    public byte[]? TryReadSmallFile(string id, string relativeFolder, string fileName) =>
+    public byte[]? TryReadSmallFile(string id, string relativeFolder, string fileName, int maxBytes = 4096) =>
         WithDevice(id, (dev, root) =>
         {
             var path = Join(root, relativeFolder).TrimEnd('\\') + "\\" + fileName;
             if (!dev.FileExists(path)) return null;
             using var ms = new MemoryStream();
             dev.DownloadFile(path, ms);
-            return ms.Length is > 0 and < 4096 ? ms.ToArray() : null;
+            return ms.Length > 0 && ms.Length <= maxBytes ? ms.ToArray() : null;
+        });
+
+    /// <summary>Storage roots on this phone, including an SD card volume.</summary>
+    public List<string> StorageRoots(string id) =>
+        WithDevice(id, (dev, root) =>
+        {
+            var roots = new List<string> { root };
+            try
+            {
+                foreach (var drive in dev.GetDrives() ?? Array.Empty<MediaDriveInfo>())
+                {
+                    try
+                    {
+                        var full = drive.RootDirectory.FullName;
+                        if (!roots.Contains(full, StringComparer.OrdinalIgnoreCase)) roots.Add(full);
+                    }
+                    catch { }
+                }
+            }
+            catch { }
+            return roots;
+        });
+
+    public List<string> ChildDirectories(string id, string absoluteDir) =>
+        WithDevice(id, (dev, _) =>
+        {
+            try { return (dev.GetDirectories(absoluteDir) ?? Array.Empty<string>()).ToList(); }
+            catch { return new List<string>(); }
+        });
+
+    public byte[]? TryReadAbsolute(string id, string absolutePath, int maxBytes = 4096) =>
+        WithDevice(id, (dev, _) =>
+        {
+            if (!dev.FileExists(absolutePath)) return null;
+            using var ms = new MemoryStream();
+            dev.DownloadFile(absolutePath, ms);
+            return ms.Length > 0 && ms.Length <= maxBytes ? ms.ToArray() : null;
+        });
+
+    public bool PackageAt(string id, string absoluteDir, string videoId, long vidSize, long keySize, long metaSize) =>
+        WithDevice(id, (dev, _) =>
+        {
+            var dir = absoluteDir.TrimEnd('\\');
+            if (RemoteSize(dev, dir + "\\" + videoId + ".shammvid") != vidSize) return false;
+            if (RemoteSize(dev, dir + "\\" + videoId + ".shammkey") != keySize) return false;
+            if (RemoteSize(dev, dir + "\\" + videoId + ".shammmeta") != metaSize) return false;
+            return true;
         });
 
     private static long RemoteSize(MediaDevice dev, string path)

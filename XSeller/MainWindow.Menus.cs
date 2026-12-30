@@ -117,6 +117,7 @@ public partial class MainWindow
         ViewDashboardMenu.IsChecked = open;
         DashboardToggle.Content = open ? "Hide Dashboard" : "Dashboard";
         PhonePanel.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
+        DashboardSplitter.Visibility = PhonePanel.Visibility;
         if (open) RefreshTransferCounts();
         if (persist) PersistUiSettings();
     }
@@ -442,7 +443,27 @@ public partial class MainWindow
     {
         ViewDetailsMenu.IsChecked = true;
         ViewThumbMenu.IsChecked = false;
+        ResultsList.ItemTemplate = null;
+        ResultsList.ClearValue(ItemsControl.ItemsPanelProperty);
         if (_detailsView != null) ResultsList.View = _detailsView;
+    }
+
+    private void ThumbImage_Loaded(object sender, RoutedEventArgs e)
+    {
+        if (sender is not System.Windows.Controls.Image image) return;
+        if (image.DataContext is not LibraryItem item) return;
+        image.Source = ShellIcons.For(item);
+        var path = item.FilePath;
+        _ = Task.Run(() =>
+        {
+            var thumb = ShellThumbnails.Get(path);
+            if (thumb == null) return;
+            Dispatcher.BeginInvoke(() =>
+            {
+                if (image.DataContext is LibraryItem current && current.FilePath == path)
+                    image.Source = thumb;
+            });
+        });
     }
 
     private void ViewThumb_Click(object sender, RoutedEventArgs e)
@@ -451,11 +472,23 @@ public partial class MainWindow
         ViewThumbMenu.IsChecked = true;
         ViewDetailsMenu.IsChecked = false;
         ResultsList.View = null;
+        var panel = new FrameworkElementFactory(typeof(WrapPanel));
+        ResultsList.ItemsPanel = new ItemsPanelTemplate(panel);
         var template = new DataTemplate(typeof(LibraryItem));
+        var stack = new FrameworkElementFactory(typeof(StackPanel));
+        stack.SetValue(FrameworkElement.WidthProperty, 88.0);
+        stack.SetValue(FrameworkElement.MarginProperty, new Thickness(4));
+        var image = new FrameworkElementFactory(typeof(System.Windows.Controls.Image));
+        image.SetValue(FrameworkElement.WidthProperty, 64.0);
+        image.SetValue(FrameworkElement.HeightProperty, 64.0);
+        image.AddHandler(FrameworkElement.LoadedEvent, new RoutedEventHandler(ThumbImage_Loaded));
         var text = new FrameworkElementFactory(typeof(TextBlock));
         text.SetBinding(TextBlock.TextProperty, new System.Windows.Data.Binding("Name"));
-        text.SetValue(FrameworkElement.MarginProperty, new Thickness(6));
-        template.VisualTree = text;
+        text.SetValue(TextBlock.TextWrappingProperty, TextWrapping.Wrap);
+        text.SetValue(TextBlock.TextAlignmentProperty, TextAlignment.Center);
+        stack.AppendChild(image);
+        stack.AppendChild(text);
+        template.VisualTree = stack;
         ResultsList.ItemTemplate = template;
     }
 

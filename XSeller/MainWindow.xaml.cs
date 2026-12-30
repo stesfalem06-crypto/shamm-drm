@@ -366,6 +366,11 @@ public partial class MainWindow : Window
             {
                 _mtpPhones = phones;
                 RebuildDeviceRows();
+                if (_pendingArrivals.Any(p => !p.Counted))
+                {
+                    _arrivalDelayMs = 2000;
+                    EnsureArrivalPoller();
+                }
             });
             _mtp.Start(2000);
             _adb.StartWatching(1000);

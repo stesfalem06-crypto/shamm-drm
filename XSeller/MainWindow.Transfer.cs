@@ -170,6 +170,7 @@ public partial class MainWindow
                 KeySize = expect.Key,
                 MetaSize = expect.Meta,
                 BaselineKeyHex = baseline ?? "",
+                KeySha256 = PhoneArrival.Sha256File(staged.StageDir!, item.Id),
                 StageDir = staged.StageDir!,
                 StartedUtc = DateTime.UtcNow,
                 TokenPrice = item.TokenPrice,
@@ -193,11 +194,13 @@ public partial class MainWindow
             while (_pendingArrivals.Any(p => !p.Counted))
             {
                 var countedNow = new List<PhoneArrival.Pending>();
-                foreach (var pending in _pendingArrivals.Where(p => !p.Counted).ToList())
+                var open = _pendingArrivals.Where(p => !p.Counted).ToList();
+                ScanArrivalFolders(open);
+                foreach (var pending in open)
                 {
                     try
                     {
-                        if (!PhoneArrival.Arrived(_mtp, _adb, pending)) continue;
+                        if (!pending.Counted && !PhoneArrival.Arrived(_mtp, _adb, pending) && !_scanHits.Contains(pending.Id)) continue;
                         pending.Counted = true;
                         countedNow.Add(pending);
                     }
@@ -222,6 +225,64 @@ public partial class MainWindow
             }
         }
         finally { Interlocked.Exchange(ref _arrivalPollBusy, 0); }
+    }
+
+    private readonly HashSet<string> _scanHits = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, Queue<(string Dir, int Depth)>> _scanQueues = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Visit a few folders per poll: each storage root and two levels of user folders.</summary>
+    private void ScanArrivalFolders(List<PhoneArrival.Pending> open)
+    {
+        foreach (var group in open.GroupBy(p => p.MtpId ?? ""))
+        {
+            if (string.IsNullOrWhiteSpace(group.Key) || !_mtp.IsReady(group.Key)) continue;
+            if (!_scanQueues.TryGetValue(group.Key, out var queue) || queue.Count == 0)
+            {
+                queue = new Queue<(string Dir, int Depth)>();
+                try
+                {
+                    foreach (var root in _mtp.StorageRoots(group.Key))
+                        queue.Enqueue((root, 0));
+                }
+                catch (Exception ex) { AdbService.Log("arrival roots: " + ex.Message); }
+                _scanQueues[group.Key] = queue;
+            }
+
+            var budget = 24;
+            while (budget-- > 0 && queue.Count > 0)
+            {
+                var (dir, depth) = queue.Dequeue();
+                foreach (var pending in group)
+                {
+                    try
+                    {
+                        if (!_mtp.PackageAt(group.Key, dir, pending.VideoId, pending.VidSize, pending.KeySize, pending.MetaSize))
+                            continue;
+                        if (pending.BaselineKeyHex.Length == 0) { _scanHits.Add(pending.Id); continue; }
+                        var key = _mtp.TryReadAbsolute(group.Key, dir.TrimEnd('\\') + "\\" + pending.VideoId + ".shammkey");
+                        if (key != null && !string.Equals(Convert.ToHexString(key), pending.BaselineKeyHex, StringComparison.OrdinalIgnoreCase))
+                            _scanHits.Add(pending.Id);
+                    }
+                    catch { }
+                }
+                if (depth >= 2) continue;
+                try
+                {
+                    foreach (var child in _mtp.ChildDirectories(group.Key, dir))
+                    {
+                        var leaf = child.TrimEnd('\\');
+                        var slash = leaf.LastIndexOf('\\');
+                        var name = slash >= 0 ? leaf[(slash + 1)..] : leaf;
+                        if (name.StartsWith('.') ||
+                            name.Equals("Android", StringComparison.OrdinalIgnoreCase) ||
+                            name.Equals("cache", StringComparison.OrdinalIgnoreCase))
+                            continue;
+                        queue.Enqueue((child, depth + 1));
+                    }
+                }
+                catch { }
+            }
+        }
     }
 
     private void RecordArrived(PhoneArrival.Pending pending)

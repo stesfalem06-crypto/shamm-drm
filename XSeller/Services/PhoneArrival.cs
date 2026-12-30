@@ -23,6 +23,7 @@ public static class PhoneArrival
         public long KeySize { get; set; }
         public long MetaSize { get; set; }
         public string BaselineKeyHex { get; set; } = "";
+        public string KeySha256 { get; set; } = "";
         public string StageDir { get; set; } = "";
         public DateTime StartedUtc { get; set; }
         public bool Counted { get; set; }
@@ -60,7 +61,7 @@ public static class PhoneArrival
         try
         {
             Directory.CreateDirectory(FirstRunBootstrap.DocsRoot);
-            var keep = items.Where(i => !i.Counted && DateTime.UtcNow - i.StartedUtc < TimeSpan.FromHours(12)).ToList();
+            var keep = items.Where(i => !i.Counted && DateTime.UtcNow - i.StartedUtc < TimeSpan.FromDays(7)).ToList();
             File.WriteAllText(StorePath, JsonSerializer.Serialize(keep, new JsonSerializerOptions { WriteIndented = true }));
         }
         catch { }
@@ -92,18 +93,80 @@ public static class PhoneArrival
         return "";
     }
 
+    public static string Sha256File(string stageDir, string videoId)
+    {
+        try
+        {
+            var direct = Path.Combine(stageDir, videoId + ".shammkey");
+            var path = File.Exists(direct)
+                ? direct
+                : Directory.EnumerateFiles(stageDir, videoId + ".shammkey", SearchOption.AllDirectories).FirstOrDefault();
+            if (path == null) return "";
+            return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(path))).ToLowerInvariant();
+        }
+        catch { return ""; }
+    }
+
+    public static bool ReceiptMatches(MtpService mtp, AdbService adb, Pending item)
+    {
+        var json = ReadReceipts(mtp, adb, item);
+        if (string.IsNullOrWhiteSpace(json) || string.IsNullOrWhiteSpace(item.KeySha256)) return false;
+        try
+        {
+            using var doc = JsonDocument.Parse(json);
+            if (!doc.RootElement.TryGetProperty("receipts", out var list) || list.ValueKind != JsonValueKind.Array)
+                return false;
+            foreach (var row in list.EnumerateArray())
+            {
+                var id = row.TryGetProperty("videoId", out var v) ? v.GetString() : "";
+                var hash = row.TryGetProperty("keySha256", out var h) ? h.GetString() : "";
+                if (string.Equals(id, item.VideoId, StringComparison.OrdinalIgnoreCase) &&
+                    string.Equals(hash, item.KeySha256, StringComparison.OrdinalIgnoreCase))
+                    return true;
+            }
+        }
+        catch { }
+        return false;
+    }
+
     public static bool Arrived(MtpService mtp, AdbService adb, Pending item)
     {
+        if (ReceiptMatches(mtp, adb, item)) return true;
         foreach (var folder in LikelyFolders.Append(ImportedFolder))
         {
-            if (!PackageIn(mtp, adb, item, folder)) continue;
-            var key = TryReadKey(mtp, adb, item, folder);
-            // A package that was already on the phone counts only when the key bytes changed.
-            if (item.BaselineKeyHex.Length == 0) return true;
-            if (key.Length > 0 && !string.Equals(key, item.BaselineKeyHex, StringComparison.OrdinalIgnoreCase))
-                return true;
+            if (PackageArrivedIn(mtp, adb, item, folder)) return true;
         }
         return false;
+    }
+
+    public static bool PackageArrivedIn(MtpService mtp, AdbService adb, Pending item, string folder)
+    {
+        if (!PackageIn(mtp, adb, item, folder)) return false;
+        var key = TryReadKey(mtp, adb, item, folder);
+        if (item.BaselineKeyHex.Length == 0) return true;
+        return key.Length > 0 && !string.Equals(key, item.BaselineKeyHex, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static string ReadReceipts(MtpService mtp, AdbService adb, Pending item)
+    {
+        const string folder = @"Android\media\com.shammapps.xama";
+        const string name = "xama-receipts.json";
+        try
+        {
+            if (!string.IsNullOrWhiteSpace(item.MtpId) && mtp.IsReady(item.MtpId))
+            {
+                var bytes = mtp.TryReadSmallFile(item.MtpId, folder, name, 256 * 1024);
+                if (bytes is { Length: > 0 }) return System.Text.Encoding.UTF8.GetString(bytes);
+            }
+        }
+        catch { }
+        try
+        {
+            if (!string.IsNullOrWhiteSpace(item.AdbSerial))
+                return adb.Run($"-s {item.AdbSerial} shell cat \"/sdcard/Android/media/com.shammapps.xama/xama-receipts.json\"", 8_000);
+        }
+        catch { }
+        return "";
     }
 
     private static bool PackageIn(MtpService mtp, AdbService adb, Pending item, string folder)
