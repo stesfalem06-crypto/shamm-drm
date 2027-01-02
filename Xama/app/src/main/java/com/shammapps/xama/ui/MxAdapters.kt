@@ -17,14 +17,10 @@ import com.shammapps.xama.util.ThumbLoader
 
 /** Shared helpers for the classic folder / video list screens. */
 object MxFormat {
-    private const val NEW_WINDOW_SEC = 7L * 24 * 3600
-
-    /** "NEW" = added in the last 7 days and never opened. */
+    /** NEW = appeared in the library and not opened yet. File dates are ignored. */
     fun isNew(context: Context, v: LocalVideo, watched: Set<String>): Boolean {
         if (v.id in watched) return false
-        if (PlaybackPositions.get(context, v.id) != null) return false
-        val now = System.currentTimeMillis() / 1000
-        return v.dateAddedSec > 0 && now - v.dateAddedSec < NEW_WINDOW_SEC
+        return com.shammapps.xama.data.NewItems.isNew(context, v)
     }
 
     fun resolution(v: LocalVideo): String {

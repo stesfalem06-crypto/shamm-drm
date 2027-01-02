@@ -1,5 +1,6 @@
 # JNI names must stay exact.
 -keep class com.shammapps.xama.crypto.NativeCrypto { *; }
+-keep class com.shammapps.xama.player.FfmpegNative { *; }
 
 # Gson reads these by field name.
 -keep class com.shammapps.xama.data.LocalVideo { *; }

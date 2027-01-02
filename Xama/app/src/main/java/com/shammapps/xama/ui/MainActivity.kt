@@ -514,6 +514,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun publishLibrary(items: List<LocalVideo>, force: Boolean) {
         val publicItems = com.shammapps.xama.privatefolder.PrivateStore.filterPublic(this, items)
+        com.shammapps.xama.data.NewItems.seedExisting(this, publicItems.map { it.id })
         val newSig = publicItems.fold(1) { acc, it -> 31 * acc + it.id.hashCode() + it.title.hashCode() }.toString()
         val changed = newSig != signature || !hasLoadedOnce || force
         hasLoadedOnce = true

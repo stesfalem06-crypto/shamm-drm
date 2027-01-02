@@ -689,7 +689,7 @@ class PlayerActivity : AppCompatActivity() {
     private var verticalMode = false
 
     private fun buildPlayer(): ExoPlayer {
-        val renderers = androidx.media3.exoplayer.DefaultRenderersFactory(this).setEnableDecoderFallback(true)
+        val renderers = com.shammapps.xama.player.XamaRenderersFactory(this, forceSoftware = retriedIndex == index)
         val lowRam = (getSystemService(ACTIVITY_SERVICE) as android.app.ActivityManager).isLowRamDevice
         val loadControl = androidx.media3.exoplayer.DefaultLoadControl.Builder()
             .setBufferDurationsMs(

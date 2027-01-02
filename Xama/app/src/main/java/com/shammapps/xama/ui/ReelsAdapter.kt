@@ -374,7 +374,7 @@ class ReelsAdapter(
         if (holder.player != null) return
         val video = holder.video ?: return
         val ctx = holder.itemView.context
-        val renderers = DefaultRenderersFactory(ctx).setEnableDecoderFallback(true)
+        val renderers = com.shammapps.xama.player.XamaRenderersFactory(ctx, forceSoftware = decoderFallback || holder.retried)
         val lowRam = (ctx.getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager).isLowRamDevice
         val loadControl = androidx.media3.exoplayer.DefaultLoadControl.Builder()
             .setBufferDurationsMs(

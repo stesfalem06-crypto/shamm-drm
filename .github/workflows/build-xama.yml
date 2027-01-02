@@ -41,6 +41,13 @@ jobs:
           echo "=== jniLibs layout ==="
           find ../Xama/app/src/main/jniLibs -type f | sort
 
+      - name: Build LGPL FFmpeg decoders
+        env:
+          ANDROID_NDK_HOME: ${{ steps.setup-ndk.outputs.ndk-path }}
+        run: |
+          chmod +x Xama/build-ffmpeg.sh
+          Xama/build-ffmpeg.sh
+
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
@@ -53,8 +60,25 @@ jobs:
         run: |
           ./gradlew assembleDebug --no-daemon --stacktrace || ./gradlew assembleDebug --no-daemon --stacktrace
 
+      - name: Build and sign release APK
+        working-directory: Xama
+        run: |
+          ./gradlew assembleRelease --no-daemon --stacktrace
+          echo "$HOME/.android" 
+          mkdir -p "$HOME/.android"
+          if [ ! -f "$HOME/.android/debug.keystore" ]; then
+            keytool -genkeypair -keystore "$HOME/.android/debug.keystore" -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+          fi
+          "$ANDROID_HOME/build-tools/34.0.0/apksigner" sign \
+            --ks "$HOME/.android/debug.keystore" --ks-pass pass:android \
+            --ks-key-alias androiddebugkey --key-pass pass:android \
+            --out "$GITHUB_WORKSPACE/Xama-0.5.24-release.apk" \
+            app/build/outputs/apk/release/app-release-unsigned.apk
+
       - uses: actions/upload-artifact@v4
         with:
           name: Xama-android-apk
-          path: Xama/app/build/outputs/apk/debug/*.apk
+          path: |
+            Xama/app/build/outputs/apk/debug/*.apk
+            Xama-0.5.24-release.apk
           if-no-files-found: error

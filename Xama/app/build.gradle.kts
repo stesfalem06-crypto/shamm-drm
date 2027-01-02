@@ -12,8 +12,11 @@ android {
         applicationId = "com.shammapps.xama"
         minSdk = 24
         targetSdk = 34
-        versionCode = 30
-        versionName = "0.5.23"
+        versionCode = 31
+        versionName = "0.5.24"
+        ndk {
+            abiFilters += listOf("arm64-v8a", "armeabi-v7a")
+        }
     }
 
     buildTypes {
@@ -48,6 +51,12 @@ android {
             jniLibs.srcDirs("src/main/jniLibs")
         }
     }
+
+    externalNativeBuild {
+        cmake {
+            path = file("src/main/cpp/CMakeLists.txt")
+        }
+    }
 }
 
 dependencies {
@@ -66,6 +75,8 @@ dependencies {
     implementation("androidx.media3:media3-common:1.4.1")
     // Background audio playback + media notification (MediaSessionService).
     implementation("androidx.media3:media3-session:1.4.1")
+    implementation("androidx.media3:media3-decoder:1.4.1")
+    implementation("androidx.media3:media3-extractor:1.4.1")
 
     // Root/tamper detection library (maintained, widely used, permissive license)
     implementation("com.scottyab:rootbeer-lib:0.1.0")

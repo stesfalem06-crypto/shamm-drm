@@ -236,12 +236,19 @@ class VideoRepository(private val context: Context) {
         if (full) roots.addAll(XamaStorage.storageRoots(context))
         val found = scanner.walk(roots, { name ->
             val ext = name.substringAfterLast('.', "").lowercase()
-            ext in VIDEO_EXTS || ext in AUDIO_EXTS || LibraryPaths.isProtectedSidecar(name)
+            ext in VIDEO_EXTS || ext in AUDIO_EXTS || LibraryPaths.isProtectedSidecar(name) ||
+                ext.isBlank() || ext.length > 5
         }, maxFiles = maxFiles)
         val protectedFiles = found.filter { LibraryPaths.isProtectedSidecar(it.file.name) }.map { it.file }
         val protected = ProtectedLibrary.fromWalk(context, protectedFiles)
         val primary = XamaStorage.root().absolutePath
-        val plain = found.filter { !LibraryPaths.isProtectedSidecar(it.file.name) }.map { f ->
+        val plain = found.filter { !LibraryPaths.isProtectedSidecar(it.file.name) }.mapNotNull { f ->
+            val ext = f.file.extension.lowercase()
+            if (ext !in VIDEO_EXTS && ext !in AUDIO_EXTS) {
+                val header = ByteArray(12)
+                val read = try { f.file.inputStream().use { it.read(header) } } catch (_: Exception) { -1 }
+                if (read < 12 || !com.shammapps.xama.storage.ContainerSniff.isMedia(header)) return@mapNotNull null
+            }
             val path = f.file.absolutePath
             val parent = f.file.parentFile?.name.orEmpty()
             val grouped = f.folderLabel.ifBlank { parent }.ifBlank { "Other" }
