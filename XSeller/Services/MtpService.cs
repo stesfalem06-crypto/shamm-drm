@@ -66,6 +66,111 @@ public sealed class MtpService : IDisposable
 
     public bool IsReady(string id) => _last.Any(p => p.Id == id && p.StorageReady);
 
+    /// <summary>Check one known folder only. Does not walk the phone.</summary>
+    public bool PackageInFolder(string id, string relativeFolder, string videoId, long vidSize, long keySize, long metaSize) =>
+        WithDevice(id, (dev, root) =>
+        {
+            var dir = Join(root, relativeFolder);
+            var vid = dir.TrimEnd('\\') + "\\" + videoId + ".shammvid";
+            if (RemoteSize(dev, vid) != vidSize) return false;
+            if (RemoteSize(dev, dir.TrimEnd('\\') + "\\" + videoId + ".shammkey") != keySize) return false;
+            if (RemoteSize(dev, dir.TrimEnd('\\') + "\\" + videoId + ".shammmeta") != metaSize) return false;
+            return true;
+        });
+
+    public long ProtectedFileSize(string id, string fileName) =>
+        WithDevice(id, (dev, root) =>
+        {
+            foreach (var rel in ProtectedDirs.Concat(PhoneArrival.LikelyFolders))
+            {
+                var size = RemoteSize(dev, Join(root, rel).TrimEnd('\\') + "\\" + fileName);
+                if (size > 0) return size;
+            }
+            return -1L;
+        });
+
+    public byte[]? TryReadProtectedFile(string id, string fileName) =>
+        WithDevice(id, (dev, root) =>
+        {
+            foreach (var rel in ProtectedDirs.Concat(PhoneArrival.LikelyFolders))
+            {
+                var path = Join(root, rel).TrimEnd('\\') + "\\" + fileName;
+                if (!dev.FileExists(path)) continue;
+                using var ms = new MemoryStream();
+                dev.DownloadFile(path, ms);
+                if (ms.Length is > 0 and <= 4096) return ms.ToArray();
+            }
+            return null;
+        });
+
+    public byte[]? TryReadSmallFile(string id, string relativeFolder, string fileName, int maxBytes = 4096) =>
+        WithDevice(id, (dev, root) =>
+        {
+            var path = Join(root, relativeFolder).TrimEnd('\\') + "\\" + fileName;
+            if (!dev.FileExists(path)) return null;
+            using var ms = new MemoryStream();
+            dev.DownloadFile(path, ms);
+            return ms.Length > 0 && ms.Length <= maxBytes ? ms.ToArray() : null;
+        });
+
+    /// <summary>Storage roots on this phone, including an SD card volume.</summary>
+    public List<string> StorageRoots(string id) =>
+        WithDevice(id, (dev, root) =>
+        {
+            var roots = new List<string> { root };
+            try
+            {
+                foreach (var drive in dev.GetDrives() ?? Array.Empty<MediaDriveInfo>())
+                {
+                    try
+                    {
+                        var full = drive.RootDirectory.FullName;
+                        if (!roots.Contains(full, StringComparer.OrdinalIgnoreCase)) roots.Add(full);
+                    }
+                    catch { }
+                }
+            }
+            catch { }
+            return roots;
+        });
+
+    public List<string> ChildDirectories(string id, string absoluteDir) =>
+        WithDevice(id, (dev, _) =>
+        {
+            try { return (dev.GetDirectories(absoluteDir) ?? Array.Empty<string>()).ToList(); }
+            catch { return new List<string>(); }
+        });
+
+    public byte[]? TryReadAbsolute(string id, string absolutePath, int maxBytes = 4096) =>
+        WithDevice(id, (dev, _) =>
+        {
+            if (!dev.FileExists(absolutePath)) return null;
+            using var ms = new MemoryStream();
+            dev.DownloadFile(absolutePath, ms);
+            return ms.Length > 0 && ms.Length <= maxBytes ? ms.ToArray() : null;
+        });
+
+    public bool PackageAt(string id, string absoluteDir, string videoId, long vidSize, long keySize, long metaSize) =>
+        WithDevice(id, (dev, _) =>
+        {
+            var dir = absoluteDir.TrimEnd('\\');
+            if (RemoteSize(dev, dir + "\\" + videoId + ".shammvid") != vidSize) return false;
+            if (RemoteSize(dev, dir + "\\" + videoId + ".shammkey") != keySize) return false;
+            if (RemoteSize(dev, dir + "\\" + videoId + ".shammmeta") != metaSize) return false;
+            return true;
+        });
+
+    private static long RemoteSize(MediaDevice dev, string path)
+    {
+        try
+        {
+            if (!dev.FileExists(path)) return -1;
+            var info = dev.GetFileInfo(path);
+            return info == null ? -1 : (long)info.Length;
+        }
+        catch { return -1; }
+    }
+
     public void Start(int intervalMs = 2000)
     {
         _cts?.Cancel();

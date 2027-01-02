@@ -388,6 +388,40 @@ public class AdbService : IDisposable
         return s;
     }
 
+    private static readonly string[] ProtectedRemoteDirs =
+    [
+        "/sdcard/Android/data/com.shammapps.xama/files/incoming",
+        "/sdcard/Download/XamaIncoming",
+        "/storage/emulated/0/Download/XamaIncoming",
+        "/sdcard/Android/media/com.shammapps.xama/incoming",
+        "/sdcard/Download",
+    ];
+
+    public long ProtectedFileSize(string serial, string fileName)
+    {
+        foreach (var dir in ProtectedRemoteDirs)
+        {
+            var text = Run($"-s {serial} shell stat -c %s \"{dir}/{fileName}\"", 8_000).Trim();
+            if (long.TryParse(text, out var n) && n > 0) return n;
+        }
+        return -1;
+    }
+
+    public byte[]? TryReadProtectedFile(string serial, string fileName)
+    {
+        foreach (var dir in ProtectedRemoteDirs)
+        {
+            try
+            {
+                var text = Run($"-s {serial} shell xxd -p \"{dir}/{fileName}\"", 8_000).Replace("\n", "").Replace("\r", "").Trim();
+                if (text.Length >= 16 && text.Length % 2 == 0 && text.All(Uri.IsHexDigit))
+                    return Convert.FromHexString(text);
+            }
+            catch { }
+        }
+        return null;
+    }
+
     public void PushToDevice(string serial, string localPath, string remoteFileName)
     {
         var dirs = new[]

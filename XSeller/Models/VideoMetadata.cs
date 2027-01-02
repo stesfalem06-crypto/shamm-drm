@@ -6,6 +6,10 @@ public class VideoMetadata
     public string OriginalFileName { get; set; } = "";
     public string Title { get; set; } = "";
     public int TokenPrice { get; set; }
+    public string DistributorCode { get; set; } = "";
+    public int PriceTier { get; set; }
+    public string MetaSignature { get; set; } = "";
+    public string MetaKeyId { get; set; } = "";
     public long OriginalSizeBytes { get; set; }
     public DateTime EncryptedAtUtc { get; set; }
     public string IvBase64 { get; set; } = "";

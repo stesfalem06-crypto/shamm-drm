@@ -17,6 +17,9 @@ public class LibraryItem
     public bool IsFolder { get; set; }
     public MediaKind Kind { get; set; } = MediaKind.Other;
     public int TokenPrice { get; set; }
+    public string DistributorCode { get; set; } = "";
+    public int PriceTier { get; set; }
+    public string? MetaError { get; set; }
     public bool IsVertical { get; set; }
     public long SizeBytes { get; set; }
     public DateTime IndexedAtUtc { get; set; } = DateTime.UtcNow;
@@ -38,8 +41,8 @@ public class LibraryItem
     /// <summary>Full path for hover tooltip and the status bar.</summary>
     public string PathTooltip => FilePath;
 
-    /// <summary>Small glyph so folders read as folders and files as files.</summary>
-    public string KindGlyph => IsFolder ? "📁" : IsEncrypted ? "🔒" : "📄";
+    /// <summary>Cache key for the Windows shell icon (extension or folder).</summary>
+    public string IconKey => IsFolder ? ":folder:" : (System.IO.Path.GetExtension(FilePath) ?? "").ToLowerInvariant();
 
     public string TypeLabel => IsFolder ? "Folder"
         : IsEncrypted ? "Protected (" + FormatLabel + ")"
@@ -54,6 +57,7 @@ public class LibraryItem
         MediaKind.Pdf => "PDF",
         MediaKind.Image => "Image",
         MediaKind.Exe => "Exe",
+        MediaKind.Audio => "Audio",
         _ => "File",
     };
 
@@ -112,6 +116,8 @@ public class LibraryItem
             VideoId = Id,
             Title = Title,
             TokenPrice = TokenPrice,
+            DistributorCode = DistributorCode,
+            PriceTier = PriceTier,
             IsVertical = IsVertical,
             IvBase64 = IvBase64 ?? "",
             WrappedContentKeyForShopsBase64 = WrappedContentKeyForShopsBase64 ?? "",

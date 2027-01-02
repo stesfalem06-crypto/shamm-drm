@@ -28,6 +28,13 @@
     <Compile Include="..\XSeller\Services\AdbService.cs" Link="AdbService.cs" />
     <Compile Include="..\XSeller\Services\FeedbackFormat.cs" Link="FeedbackFormat.cs" />
     <Compile Include="..\XSeller\Services\FeedbackStore.cs" Link="FeedbackStore.cs" />
+    <Compile Include="..\XSeller\Services\SearchOptions.cs" Link="SearchOptions.cs" />
+    <Compile Include="..\XSeller\Services\SearchEngine.cs" Link="SearchEngine.cs" />
+    <Compile Include="..\XSeller\Services\UiSettings.cs" Link="UiSettings.cs" />
+    <Compile Include="..\XSeller\Services\PackCollect.cs" Link="PackCollect.cs" />
+    <Compile Include="..\XSeller\Services\TransferDedupe.cs" Link="TransferDedupe.cs" />
+    <Compile Include="..\XSeller\Services\PackageSeal.cs" Link="PackageSeal.cs" />
+    <Compile Include="..\XSeller\Services\DistributorBilling.cs" Link="DistributorBilling.cs" />
   </ItemGroup>
 
 </Project>

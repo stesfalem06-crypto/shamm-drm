@@ -42,28 +42,33 @@
             <Grid>
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*"/>
-                    <ColumnDefinition Width="120"/>
-                    <ColumnDefinition Width="140"/>
-                    <ColumnDefinition Width="140"/>
                     <ColumnDefinition Width="150"/>
+                    <ColumnDefinition Width="190"/>
+                    <ColumnDefinition Width="130"/>
+                    <ColumnDefinition Width="130"/>
+                    <ColumnDefinition Width="140"/>
                 </Grid.ColumnDefinitions>
                 <StackPanel Grid.Column="0" Margin="0,0,12,0">
                     <TextBlock Text="Title (video or PDF)" Foreground="{StaticResource TextMuted}" FontSize="12" Margin="2,0,0,4"/>
                     <TextBox x:Name="TitleBox" Height="38" ToolTip="Leave blank to use the file name"/>
                 </StackPanel>
                 <StackPanel Grid.Column="1" Margin="0,0,12,0">
-                    <TextBlock Text="Token price" Foreground="{StaticResource TextMuted}" FontSize="12" Margin="2,0,0,4"/>
-                    <TextBox x:Name="PriceBox" Height="38" Text="1"/>
+                    <TextBlock Text="Distributor" Foreground="{StaticResource TextMuted}" FontSize="12" Margin="2,0,0,4"/>
+                    <ComboBox x:Name="DistributorBox" Height="38"/>
                 </StackPanel>
-                <StackPanel Grid.Column="2" Margin="0,22,12,0" Orientation="Horizontal">
+                <StackPanel Grid.Column="2" Margin="0,0,12,0">
+                    <TextBlock Text="Price tier" Foreground="{StaticResource TextMuted}" FontSize="12" Margin="2,0,0,4"/>
+                    <ComboBox x:Name="TierBox" Height="38"/>
+                </StackPanel>
+                <StackPanel Grid.Column="3" Margin="0,22,12,0" Orientation="Horizontal">
                     <CheckBox x:Name="VerticalCheck" Content="Vertical (Reels)"
                               VerticalAlignment="Center"
                               ToolTip="Mark vertical clips so phones open them in the swipe feed"/>
                 </StackPanel>
-                <Button Grid.Column="3" Content="Choose file…" Style="{StaticResource PrimaryButton}"
+                <Button Grid.Column="4" Content="Choose file…" Style="{StaticResource PrimaryButton}"
                         Background="{StaticResource AccentSoft}" Foreground="{StaticResource TextPrimary}"
                         Margin="0,20,10,0" Height="38" Click="ChooseFile_Click"/>
-                <Button Grid.Column="4" x:Name="EncryptButton" Content="Encrypt &amp; Add" Style="{StaticResource PrimaryButton}"
+                <Button Grid.Column="5" x:Name="EncryptButton" Content="Encrypt &amp; Add" Style="{StaticResource PrimaryButton}"
                         Margin="0,20,0,0" Height="38" Click="Encrypt_Click"/>
             </Grid>
         </Border>
@@ -82,7 +87,8 @@
                     <ListView.View>
                         <GridView>
                             <GridViewColumn Header="Title" Width="340" DisplayMemberBinding="{Binding Title}"/>
-                            <GridViewColumn Header="Price" Width="80" DisplayMemberBinding="{Binding TokenPrice}"/>
+                            <GridViewColumn Header="Distributor" Width="110" DisplayMemberBinding="{Binding DistributorCode}"/>
+                            <GridViewColumn Header="Nakfa" Width="70" DisplayMemberBinding="{Binding TokenPrice}"/>
                             <GridViewColumn Header="Format" Width="100" DisplayMemberBinding="{Binding FormatLabel}"/>
                             <GridViewColumn Header="ID" Width="240" DisplayMemberBinding="{Binding VideoId}"/>
                             <GridViewColumn Header="Encrypted" Width="180" DisplayMemberBinding="{Binding EncryptedAtUtc}"/>
@@ -102,7 +108,12 @@
             </Border>
         </Grid>
 
-        <TextBlock x:Name="StatusText" Grid.Row="4" Foreground="{StaticResource TextMuted}"
-                   Margin="0,16,0,0" Text="Ready." TextWrapping="Wrap"/>
+        <DockPanel Grid.Row="4" Margin="0,16,0,0">
+            <Button Content="Encrypt folder…" Style="{StaticResource PrimaryButton}" Width="140" Height="32"
+                    DockPanel.Dock="Right" Click="EncryptFolder_Click"
+                    ToolTip="Encrypt every video and PDF in a folder with the selected distributor and price tier"/>
+            <TextBlock x:Name="StatusText" Foreground="{StaticResource TextMuted}"
+                       VerticalAlignment="Center" Text="Ready." TextWrapping="Wrap"/>
+        </DockPanel>
     </Grid>
 </Window>

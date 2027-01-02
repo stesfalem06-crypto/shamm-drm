@@ -19,6 +19,8 @@
 
   <ItemGroup>
     <Compile Include="..\XamaMaster\Services\FeedbackCompiler.cs" Link="FeedbackCompiler.cs" />
+    <Compile Include="..\XamaMaster\Services\PackageSeal.cs" Link="PackageSeal.cs" />
+    <Compile Include="..\XamaMaster\Models\VideoMetadata.cs" Link="VideoMetadata.cs" />
   </ItemGroup>
 
 </Project>

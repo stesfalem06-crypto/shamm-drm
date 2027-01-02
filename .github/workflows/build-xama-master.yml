@@ -4,7 +4,9 @@ on:
   push:
     paths:
       - "XamaMaster/**"
+      - "XamaMaster.Tests/**"
       - "crypto-core/**"
+      - "installer/**"
       - ".github/workflows/build-xama-master.yml"
   workflow_dispatch: {}
 
@@ -18,6 +20,9 @@ jobs:
         uses: actions/setup-dotnet@v4
         with:
           dotnet-version: "8.0.x"
+
+      - name: Unit tests
+        run: dotnet test XamaMaster.Tests/XamaMaster.Tests.csproj -c Release
 
       - name: Build crypto core (Windows DLL)
         run: cargo build --release
