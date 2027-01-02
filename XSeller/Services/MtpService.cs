@@ -78,6 +78,31 @@ public sealed class MtpService : IDisposable
             return true;
         });
 
+    public long ProtectedFileSize(string id, string fileName) =>
+        WithDevice(id, (dev, root) =>
+        {
+            foreach (var rel in ProtectedDirs.Concat(PhoneArrival.LikelyFolders))
+            {
+                var size = RemoteSize(dev, Join(root, rel).TrimEnd('\\') + "\\" + fileName);
+                if (size > 0) return size;
+            }
+            return -1L;
+        });
+
+    public byte[]? TryReadProtectedFile(string id, string fileName) =>
+        WithDevice(id, (dev, root) =>
+        {
+            foreach (var rel in ProtectedDirs.Concat(PhoneArrival.LikelyFolders))
+            {
+                var path = Join(root, rel).TrimEnd('\\') + "\\" + fileName;
+                if (!dev.FileExists(path)) continue;
+                using var ms = new MemoryStream();
+                dev.DownloadFile(path, ms);
+                if (ms.Length is > 0 and <= 4096) return ms.ToArray();
+            }
+            return null;
+        });
+
     public byte[]? TryReadSmallFile(string id, string relativeFolder, string fileName, int maxBytes = 4096) =>
         WithDevice(id, (dev, root) =>
         {

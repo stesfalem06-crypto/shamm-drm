@@ -4,6 +4,7 @@ on:
   push:
     paths:
       - "XSeller/**"
+      - "XSeller.Tests/**"
       - "crypto-core/**"
       - "installer/**"
       - ".github/workflows/build-xseller.yml"
@@ -19,6 +20,9 @@ jobs:
         uses: actions/setup-dotnet@v4
         with:
           dotnet-version: "8.0.x"
+
+      - name: Unit tests
+        run: dotnet test XSeller.Tests/XSeller.Tests.csproj -c Release
 
       - name: Build crypto core (Windows DLL)
         run: cargo build --release

@@ -952,10 +952,14 @@ public partial class MainWindow : Window
             var results = await _batch.SendAsync(items, devices, progress, CancellationToken.None);
             var sent = results.Sum(r => r.Sent);
             var failed = results.Sum(r => r.Failed);
+            var already = results.Sum(r => r.Already);
             var dropped = results.Where(r => r.Disconnected).Select(r => r.Model).ToList();
-            StatusText.Text = $"Sent {sent} file transfer(s) to {results.Length} phone(s)"
-                              + (failed > 0 ? $" · {failed} failed" : "")
-                              + (dropped.Count > 0 ? $" · disconnected: {string.Join(", ", dropped)}" : "") + ".";
+            StatusText.Text = already > 0 && sent == already && failed == 0
+                ? "Already on this phone, not counted again."
+                : $"Sent {sent} file transfer(s) to {results.Length} phone(s)"
+                  + (already > 0 ? $" · {already} already on this phone, not counted again" : "")
+                  + (failed > 0 ? $" · {failed} failed" : "")
+                  + (dropped.Count > 0 ? $" · disconnected: {string.Join(", ", dropped)}" : "") + ".";
             if (items.Any(i => i.IsEncrypted)) { RefreshDebt(); RefreshTransferCounts(); }
             return failed == 0 && dropped.Count == 0;
         }
@@ -995,10 +999,12 @@ public partial class MainWindow : Window
             {
                 var phone = ChooseBoundPhone();
                 _transfer.WriteBoundPackage(item, phone.Fingerprint, wpf.FolderName, phone.Model);
-                _transfer.RecordProtectedTransfer(item, phone.Serial, phone.Model, phone.Fingerprint);
+                var counted = _transfer.RecordProtectedTransfer(item, phone.Serial, phone.Model, phone.Fingerprint);
                 RefreshDebt();
                 RefreshTransferCounts();
-                StatusText.Text = $"Copied encrypted package for {phone.Model} to {wpf.FolderName}.";
+                StatusText.Text = counted
+                    ? $"Copied encrypted package for {phone.Model} to {wpf.FolderName}."
+                    : "Already on this phone, not counted again.";
             }
             else
             {

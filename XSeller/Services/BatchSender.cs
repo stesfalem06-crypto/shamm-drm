@@ -3,7 +3,7 @@ using XSeller.Models;
 
 namespace XSeller.Services;
 
-public sealed record DeviceSendResult(string Serial, string Model, int Sent, int Failed, int Skipped, bool Disconnected);
+public sealed record DeviceSendResult(string Serial, string Model, int Sent, int Failed, int Skipped, bool Disconnected, int Already = 0);
 
 public sealed record SendProgress(string Serial, int FileIndex, int FileCount, string FileName, string Status, bool Done, double FileFraction = 0);
 
@@ -49,7 +49,7 @@ public sealed class BatchSender
     private async Task<DeviceSendResult> SendToDevice(IReadOnlyList<LibraryItem> items, SendTarget target,
         IProgress<SendProgress> progress, CancellationToken ct, Func<LibraryItem, string>? localPathFor)
     {
-        int sent = 0, failed = 0;
+        int sent = 0, failed = 0, already = 0;
         byte[]? mtpFingerprint = null;
         for (var i = 0; i < items.Count; i++)
         {
@@ -64,7 +64,7 @@ public sealed class BatchSender
                     var skipped = items.Count - i;
                     progress.Report(new SendProgress(target.Key, i, items.Count, name,
                         $"Disconnected — {sent} sent, {skipped} skipped", true));
-                    return new DeviceSendResult(target.Key, target.Model, sent, failed, skipped, true);
+                    return new DeviceSendResult(target.Key, target.Model, sent, failed, skipped, true, already);
                 }
                 var idx = i;
                 void Frac(double f) => progress.Report(new SendProgress(target.Key, idx, items.Count, name,
@@ -74,7 +74,8 @@ public sealed class BatchSender
                 try
                 {
                     var local = localPathFor?.Invoke(item) ?? item.FilePath;
-                    SendOne(item, local, target, ref mtpFingerprint, Frac);
+                    var counted = SendOne(item, local, target, ref mtpFingerprint, Frac);
+                    if (!counted && item.IsEncrypted) already++;
                     ok = true;
                 }
                 catch (PermanentSendException ex)
@@ -97,19 +98,19 @@ public sealed class BatchSender
         }
         progress.Report(new SendProgress(target.Key, items.Count, items.Count, "",
             failed == 0 ? $"Done — {sent} file(s) sent" : $"Done — {sent} sent, {failed} failed/skipped", true));
-        return new DeviceSendResult(target.Key, target.Model, sent, failed, 0, false);
+        return new DeviceSendResult(target.Key, target.Model, sent, failed, 0, false, already);
     }
 
-    private void SendOne(LibraryItem item, string localPath, SendTarget t, ref byte[]? mtpFingerprint, Action<double> frac)
+    private bool SendOne(LibraryItem item, string localPath, SendTarget t, ref byte[]? mtpFingerprint, Action<double> frac)
     {
         if (!item.IsEncrypted)
         {
-            if (MtpReady(t)) { _mtp.SendPlain(t.MtpId!, localPath, frac); _transfer.RecordPlainSale(item, t.LedgerSerial, t.Model); return; }
+            if (MtpReady(t)) { _mtp.SendPlain(t.MtpId!, localPath, frac); _transfer.RecordPlainSale(item, t.LedgerSerial, t.Model); return true; }
             if (AdbReady(t))
             {
                 _transfer.SendPlain(new LibraryItem { FilePath = localPath, Title = item.Title }, new ConnectedDevice(t.AdbSerial!, t.Model, "device"));
                 _transfer.RecordPlainSale(item, t.LedgerSerial, t.Model);
-                return;
+                return true;
             }
             throw new IOException("Phone not ready.");
         }
@@ -125,26 +126,25 @@ public sealed class BatchSender
             if (mtpFingerprint != null)
             {
                 var fp = mtpFingerprint;
-                _transfer.SendEncryptedVia(meta, localPath, () => fp,
+                var counted = _transfer.SendEncryptedVia(meta, localPath, () => fp,
                     (local, remoteName) => _mtp.PushProtectedPart(t.MtpId!, local, remoteName,
                         remoteName.EndsWith(".shammvid", StringComparison.OrdinalIgnoreCase) ? frac : null),
-                    t.LedgerSerial, t.Model);
+                    t.LedgerSerial, t.Model,
+                    name => _mtp.ProtectedFileSize(t.MtpId!, name),
+                    name => _mtp.TryReadProtectedFile(t.MtpId!, name));
                 try
                 {
                     var hex = Convert.ToHexString(fp).ToLowerInvariant();
                     FamilyGroups.Instance?.WriteToPhone(_mtp, t.MtpId!, hex, Accounts.Instance.Get("shop_name") ?? "");
                 }
                 catch (Exception ex) { AdbService.Log("family file after send: " + ex.Message); }
-                return;
+                return counted;
             }
             if (!AdbReady(t))
                 throw new PermanentSendException("Open Xama once on the phone (it registers the phone for protected files), then send again.");
         }
         if (AdbReady(t))
-        {
-            _transfer.SendEncrypted(meta, localPath, new ConnectedDevice(t.AdbSerial!, t.Model, "device"));
-            return;
-        }
+            return _transfer.SendEncrypted(meta, localPath, new ConnectedDevice(t.AdbSerial!, t.Model, "device"));
         throw new IOException("Phone not ready.");
     }
 

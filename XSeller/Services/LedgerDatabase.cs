@@ -26,10 +26,12 @@ public class LedgerDatabase
     public static string DefaultPath => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "XSeller", "ledger.db");
 
-    public LedgerDatabase()
+    public LedgerDatabase() : this(DefaultPath) { }
+
+    public LedgerDatabase(string dbPath)
     {
-        Directory.CreateDirectory(Path.GetDirectoryName(DefaultPath)!);
-        _dbPath = DefaultPath;
+        Directory.CreateDirectory(Path.GetDirectoryName(dbPath)!);
+        _dbPath = dbPath;
         _connString = $"Data Source={_dbPath}";
         EnsureSchema();
     }
@@ -72,6 +74,8 @@ public class LedgerDatabase
         Add("Category", "TEXT NOT NULL DEFAULT 'protected'");
         Add("PrevHash", "TEXT");
         Add("RowHash", "TEXT");
+        Add("FingerprintHex", "TEXT NOT NULL DEFAULT ''");
+        TransferDedupe.Ensure(conn);
         var idx = conn.CreateCommand();
         idx.CommandText = """
             CREATE INDEX IF NOT EXISTS ix_ledger_sent ON ledger(SentAtUtc);
@@ -149,8 +153,8 @@ public class LedgerDatabase
         var cmd = conn.CreateCommand();
         cmd.CommandText = """
             INSERT INTO ledger (VideoId, VideoTitle, DeviceSerial, DeviceModel, TokenPrice, SentAtUtc, Settled,
-                                UserId, UserName, ShopId, Kind, Category)
-            VALUES ($vid, $title, $serial, $model, $price, $sent, 0, $uid, $uname, $shop, $kind, $cat);
+                                UserId, UserName, ShopId, Kind, Category, FingerprintHex)
+            VALUES ($vid, $title, $serial, $model, $price, $sent, 0, $uid, $uname, $shop, $kind, $cat, $fp);
             """;
         cmd.Parameters.AddWithValue("$uid", entry.UserId);
         cmd.Parameters.AddWithValue("$uname", entry.UserName);
@@ -163,6 +167,7 @@ public class LedgerDatabase
         cmd.Parameters.AddWithValue("$model", entry.DeviceModel);
         cmd.Parameters.AddWithValue("$price", entry.TokenPrice);
         cmd.Parameters.AddWithValue("$sent", entry.SentAtUtc.ToString("O"));
+        cmd.Parameters.AddWithValue("$fp", entry.FingerprintHex ?? "");
         cmd.ExecuteNonQuery();
         LedgerChain.SealLast(conn);
         tx.Commit();
@@ -176,6 +181,69 @@ public class LedgerDatabase
             if (r.Read()) Accounts.Instance.Set("ledger_head", $"{r.GetInt64(0)}|{r.GetString(1)}");
         }
         catch { }
+    }
+
+    public bool AlreadyCounted(string videoId, string fingerprintHex)
+    {
+        using var conn = new SqliteConnection(_connString);
+        conn.Open();
+        TransferDedupe.Ensure(conn);
+        var cmd = conn.CreateCommand();
+        cmd.CommandText = "SELECT 1 FROM counted_packages WHERE VideoId=$v AND FingerprintHex=$f LIMIT 1;";
+        cmd.Parameters.AddWithValue("$v", TransferDedupe.NormVideo(videoId));
+        cmd.Parameters.AddWithValue("$f", TransferDedupe.NormFingerprint(fingerprintHex));
+        return cmd.ExecuteScalar() != null;
+    }
+
+    /// <summary>
+    /// Insert one protected ledger row only if this phone fingerprint has not
+    /// already been counted for this VideoId. Returns false when it is a repeat.
+    /// </summary>
+    public bool TryRecordProtected(LedgerEntry entry)
+    {
+        var fp = TransferDedupe.NormFingerprint(entry.FingerprintHex);
+        entry.FingerprintHex = fp;
+        using var conn = new SqliteConnection(_connString);
+        conn.Open();
+        using var tx = conn.BeginTransaction();
+        if (!TransferDedupe.TryClaim(conn, tx, entry.VideoId, fp))
+        {
+            tx.Rollback();
+            return false;
+        }
+        var cmd = conn.CreateCommand();
+        cmd.Transaction = tx;
+        cmd.CommandText = """
+            INSERT INTO ledger (VideoId, VideoTitle, DeviceSerial, DeviceModel, TokenPrice, SentAtUtc, Settled,
+                                UserId, UserName, ShopId, Kind, Category, FingerprintHex)
+            VALUES ($vid, $title, $serial, $model, $price, $sent, 0, $uid, $uname, $shop, $kind, $cat, $fp);
+            """;
+        cmd.Parameters.AddWithValue("$uid", entry.UserId);
+        cmd.Parameters.AddWithValue("$uname", entry.UserName);
+        cmd.Parameters.AddWithValue("$shop", entry.ShopId);
+        cmd.Parameters.AddWithValue("$kind", entry.Kind);
+        cmd.Parameters.AddWithValue("$cat", entry.Category);
+        cmd.Parameters.AddWithValue("$vid", entry.VideoId);
+        cmd.Parameters.AddWithValue("$title", entry.VideoTitle);
+        cmd.Parameters.AddWithValue("$serial", entry.DeviceSerial);
+        cmd.Parameters.AddWithValue("$model", entry.DeviceModel);
+        cmd.Parameters.AddWithValue("$price", entry.TokenPrice);
+        cmd.Parameters.AddWithValue("$sent", entry.SentAtUtc.ToString("O"));
+        cmd.Parameters.AddWithValue("$fp", fp);
+        cmd.ExecuteNonQuery();
+        LedgerChain.SealLast(conn);
+        tx.Commit();
+        BackupService.Schedule();
+        LedgerChain.NoteTime(entry.SentAtUtc);
+        try
+        {
+            var h = conn.CreateCommand();
+            h.CommandText = "SELECT Id, RowHash FROM ledger ORDER BY Id DESC LIMIT 1;";
+            using var r = h.ExecuteReader();
+            if (r.Read()) Accounts.Instance.Set("ledger_head", $"{r.GetInt64(0)}|{r.GetString(1)}");
+        }
+        catch { }
+        return true;
     }
 
     public int GetOutstandingDebt()

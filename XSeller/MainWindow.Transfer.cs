@@ -145,12 +145,16 @@ public partial class MainWindow
             return;
         }
 
+        var added = 0;
         foreach (var item in staged.Encrypted)
         {
             // One pending watch per phone and file. A second copy of the same file
             // waits until the first watch finishes, so it cannot be counted twice.
+            var fpHex = Convert.ToHexString(staged.Phone.Fingerprint);
+            if (_transfer.AlreadyCounted(item.Id, fpHex))
+                continue;
             if (_pendingArrivals.Any(p => !p.Counted &&
-                    string.Equals(p.PhoneSerial, staged.Phone.Serial, StringComparison.OrdinalIgnoreCase) &&
+                    string.Equals(p.FingerprintHex, fpHex, StringComparison.OrdinalIgnoreCase) &&
                     string.Equals(p.VideoId, item.Id, StringComparison.OrdinalIgnoreCase)))
                 continue;
 
@@ -175,8 +179,14 @@ public partial class MainWindow
                 StartedUtc = DateTime.UtcNow,
                 TokenPrice = item.TokenPrice,
             });
+            added++;
         }
         PhoneArrival.Save(_pendingArrivals);
+        if (added == 0)
+        {
+            StatusText.Text = "Already on this phone, not counted again.";
+            return;
+        }
         StatusText.Text = $"{verb}. Waiting until each encrypted package is on {staged.Phone.Model}…";
         EnsureArrivalPoller();
     }
@@ -365,10 +375,12 @@ public partial class MainWindow
                 FilePath = pending.VideoId + ".shammvid",
             };
             var fp = Convert.FromHexString(pending.FingerprintHex);
-            _transfer.RecordProtectedTransfer(item, pending.PhoneSerial, pending.PhoneModel, fp);
+            var counted = _transfer.RecordProtectedTransfer(item, pending.PhoneSerial, pending.PhoneModel, fp);
             RefreshDebt();
             RefreshTransferCounts();
-            StatusText.Text = "Counted encrypted transfer of " + pending.Title + " on " + pending.PhoneModel + ".";
+            StatusText.Text = counted
+                ? "Counted encrypted transfer of " + pending.Title + " on " + pending.PhoneModel + "."
+                : "Already on this phone, not counted again.";
         }
         catch (Exception ex) { AdbService.Log("count arrived transfer: " + ex.Message); }
     }
@@ -385,8 +397,8 @@ public partial class MainWindow
         {
             try
             {
-                _transfer.RecordProtectedTransfer(item, staged.Phone.Serial, staged.Phone.Model, staged.Phone.Fingerprint);
-                ok++;
+                if (_transfer.RecordProtectedTransfer(item, staged.Phone.Serial, staged.Phone.Model, staged.Phone.Fingerprint))
+                    ok++;
             }
             catch (Exception ex) { AdbService.Log("count encrypted transfer failed: " + ex.Message); }
         }

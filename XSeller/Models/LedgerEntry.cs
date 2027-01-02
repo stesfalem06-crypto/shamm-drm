@@ -9,6 +9,8 @@ public class LedgerEntry
     public string VideoId { get; set; } = "";
     public string VideoTitle { get; set; } = "";
     public string DeviceSerial { get; set; } = "";
+    /// <summary>Phone fingerprint hex, the same identity bound into .shammkey. Empty on older rows.</summary>
+    public string FingerprintHex { get; set; } = "";
     public string DeviceModel { get; set; } = "";
     public int TokenPrice { get; set; }
     public DateTime SentAtUtc { get; set; }

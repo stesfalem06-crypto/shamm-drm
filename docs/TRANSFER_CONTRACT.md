@@ -1,7 +1,7 @@
-# X Seller transfer contract (0.5.3)
+# X Seller transfer contract (0.5.4)
 
 This is the contract between X Seller and X Player (Xama) for shop transfers.
-X Seller 0.5.3 writes packages that match this document. X Player should keep
+X Seller 0.5.4 writes packages that match this document. X Player should keep
 reading the formats below so phones that already have an older X Player still
 play packages sent the old way.
 
@@ -22,10 +22,13 @@ After a search, one or many files and folders can leave X Seller in three ways:
 Plain files and folders copy as ordinary files. They are not encrypted-transfer
 counts.
 
-An encrypted file is counted once, and only after that transfer succeeds.
-A cancelled drag, a failed copy, or a copy that never starts is not counted.
-Sending the same encrypted file again is a new successful transfer and counts
-again.
+An encrypted file is counted once for a given phone, and only after that
+transfer succeeds. The phone identity is the fingerprint bound into
+`.shammkey`, not the USB serial alone. Sending the same encrypted movie to
+the same phone again does not add another ledger row and does not increase
+the dashboard count. A different movie, or the same movie on a phone with a
+new fingerprint, counts normally. A cancelled drag, a failed copy, or a copy
+that never starts is not counted.
 
 ## Why a phone must be known before an encrypted file can be copied
 

@@ -32,6 +32,7 @@
     <Compile Include="..\XSeller\Services\SearchEngine.cs" Link="SearchEngine.cs" />
     <Compile Include="..\XSeller\Services\UiSettings.cs" Link="UiSettings.cs" />
     <Compile Include="..\XSeller\Services\PackCollect.cs" Link="PackCollect.cs" />
+    <Compile Include="..\XSeller\Services\TransferDedupe.cs" Link="TransferDedupe.cs" />
   </ItemGroup>
 
 </Project>
