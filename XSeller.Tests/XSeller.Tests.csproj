@@ -9,6 +9,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="8.0.8" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.11.1" />
     <PackageReference Include="xunit" Version="2.9.2" />
     <PackageReference Include="xunit.runner.visualstudio" Version="2.8.2">
@@ -25,6 +26,8 @@
     <Compile Include="..\XSeller\Services\LibraryIndex.cs" Link="LibraryIndex.cs" />
     <Compile Include="..\XSeller\Services\FirstRunBootstrap.cs" Link="FirstRunBootstrap.cs" />
     <Compile Include="..\XSeller\Services\AdbService.cs" Link="AdbService.cs" />
+    <Compile Include="..\XSeller\Services\FeedbackFormat.cs" Link="FeedbackFormat.cs" />
+    <Compile Include="..\XSeller\Services\FeedbackStore.cs" Link="FeedbackStore.cs" />
   </ItemGroup>
 
 </Project>

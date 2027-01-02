@@ -26,6 +26,9 @@
                            VerticalAlignment="Center" Margin="4,4,0,0"/>
             </StackPanel>
             <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Top">
+                <Button Content="Ratings…" Style="{StaticResource PrimaryButton}" Margin="0,0,8,0"
+                        VerticalAlignment="Top" Click="OpenFeedback_Click"
+                        ToolTip="Import shop ratings and comments, compile averages, export producer files"/>
                 <Button Content="Agents &amp; closings…" Style="{StaticResource PrimaryButton}" Margin="0,0,8,0"
                         VerticalAlignment="Top" Click="OpenPlatformTools_Click"
                         ToolTip="Create agent credentials, verify closing receipt codes, import signed closing files"/>

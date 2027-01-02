@@ -20,7 +20,9 @@ public partial class MainWindow : Window
     private readonly Closings _closings;
     private readonly Passes _passes;
     private readonly FamilyGroups _families;
+    private readonly FeedbackStore _feedback;
     private readonly Dictionary<string, DateTime> _identityTried = new();
+    private readonly Dictionary<string, DateTime> _feedbackTried = new();
     private readonly LibraryIndex _index = new();
 
     private readonly BatchSender _batch;
@@ -46,6 +48,7 @@ public partial class MainWindow : Window
         _closings = new Closings(_ledger);
         _passes = new Passes(_ledger);
         _families = new FamilyGroups(_ledger);
+        _feedback = new FeedbackStore(_ledger.DbPath);
         _passes.Changed += () => Dispatcher.BeginInvoke(() => { UpdatePassBadges(); RefreshDebt(); });
         _families.Changed += () => Dispatcher.BeginInvoke(UpdatePassBadges);
         var passTimer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMinutes(1) };
@@ -875,6 +878,12 @@ public partial class MainWindow : Window
         var devices = rows.Select(r => new SendTarget(r.Serial, r.Model, r.MtpId, r.AdbSerial,
             string.IsNullOrWhiteSpace(r.LedgerSerial) ? r.Serial : r.LedgerSerial)).ToList();
         var bySerial = rows.ToDictionary(r => r.Serial);
+        foreach (var r in rows)
+        {
+            if (r.MtpId == null) continue;
+            var mtpId = r.MtpId; var deviceId = r.DeviceId; var model = r.Model;
+            _ = Task.Run(() => SyncFeedbackFromPhone(mtpId, deviceId, model, force: true));
+        }
 
         _sending = true;
         SendButton.IsEnabled = false;
@@ -1031,6 +1040,11 @@ public partial class MainWindow : Window
                 {
                     _passes.WriteToPhone(_mtp, mtpId, id, _shopName);
                     FamilyGroups.Instance?.WriteToPhone(_mtp, mtpId, id, _shopName);
+                    SyncFeedbackFromPhone(mtpId, id, row.Model);
+                }
+                else if (mtpId != null)
+                {
+                    SyncFeedbackFromPhone(mtpId, id, row.Model);
                 }
                 Dispatcher.BeginInvoke(() =>
                 {
@@ -1040,6 +1054,25 @@ public partial class MainWindow : Window
                 });
             });
         }
+    }
+
+    /// <summary>Pull ratings/comments from a ready phone. Missing file never blocks a transfer.</summary>
+    private void SyncFeedbackFromPhone(string mtpId, string? deviceId, string? model, bool force = false)
+    {
+        if (!force && _feedbackTried.TryGetValue(mtpId, out var t) && DateTime.UtcNow - t < TimeSpan.FromSeconds(25))
+            return;
+        _feedbackTried[mtpId] = DateTime.UtcNow;
+        try
+        {
+            var result = FeedbackSync.FromMtp(_mtp, mtpId, _feedback, deviceId, model);
+            if (!result.Found) return;
+            Dispatcher.BeginInvoke(() =>
+            {
+                if (result.Counts != null && (result.Counts.RatingsUpserted > 0 || result.Counts.CommentsInserted > 0))
+                    StatusText.Text = result.Message;
+            });
+        }
+        catch (Exception ex) { AdbService.Log("feedback sync: " + ex.Message); }
     }
 
     private static readonly SolidColorBrush PassBrushGreen = FreezeBrush(0x1E, 0x7E, 0x34);

@@ -87,7 +87,7 @@
             android:layout_height="56dp"
             android:background="@drawable/seek_forward_bg"
             android:src="@android:drawable/ic_media_rew"
-            android:tint="#FFFFFF"
+            app:tint="#FFFFFF"
             android:contentDescription="Rewind"
             android:layout_marginEnd="28dp"/>
 
@@ -97,7 +97,7 @@
             android:layout_height="72dp"
             android:background="@drawable/play_circle_bg"
             android:src="@android:drawable/ic_media_play"
-            android:tint="#FFFFFF"
+            app:tint="#FFFFFF"
             android:scaleType="centerInside"
             android:contentDescription="Play pause"/>
 
@@ -107,7 +107,7 @@
             android:layout_height="56dp"
             android:background="@drawable/seek_forward_bg"
             android:src="@android:drawable/ic_media_ff"
-            android:tint="#FFFFFF"
+            app:tint="#FFFFFF"
             android:contentDescription="Forward"
             android:layout_marginStart="28dp"/>
     </LinearLayout>

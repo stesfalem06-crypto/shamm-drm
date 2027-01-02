@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="sport_bg">#F4F7F4</color>
+    <color name="sport_card">#FFFFFF</color>
+    <color name="sport_card_alt">#EEF3EE</color>
+    <color name="sport_stroke">#E2E8E2</color>
+    <color name="sport_text">#122016</color>
+    <color name="sport_muted">#5C6B60</color>
+    <color name="sport_accent">#2E7D32</color>
+    <color name="sport_accent_text">#FFFFFF</color>
+    <color name="sport_lime">#A3E635</color>
+    <color name="sport_hero">#1B5E20</color>
+    <color name="sport_hero_text">#F4FFE8</color>
+</resources>

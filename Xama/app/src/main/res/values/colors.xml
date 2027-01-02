@@ -1,10 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="bg_dark">#0B0B0D</color>
-    <color name="bg_panel">#161618</color>
-    <color name="bg_elevated">#1C1C1F</color>
-    <color name="accent">#FF6A00</color>
-    <color name="accent_soft">#FF3B30</color>
-    <color name="text_primary">#F5F5F7</color>
-    <color name="text_muted">#8E8E93</color>
-    <color name="chip_bg">#2C2C2E</color>
+    <!-- Light theme surfaces. Dark values live in values-night. -->
+    <color name="bg_dark">#F4F6F8</color>
+    <color name="bg_panel">#FFFFFF</color>
+    <color name="bg_elevated">#EEF2F6</color>
+    <color name="surface_high">#E4EAF1</color>
+    <color name="stroke">#1F000000</color>
+    <color name="stroke_strong">#33000000</color>
+
+    <color name="accent">#1565D8</color>
+    <color name="accent_light">#0D47A1</color>
+    <color name="accent_deep">#0B3D91</color>
+    <color name="accent_soft">#332F8CFF</color>
+    <color name="accent_glow">#1F2F8CFF</color>
+
+    <color name="text_primary">#12161C</color>
+    <color name="text_secondary">#3D4654</color>
+    <color name="text_muted">#5C6778</color>
+
+    <color name="badge_new">#D32F2F</color>
+    <color name="nav_bar">#FFFFFF</color>
 </resources>
