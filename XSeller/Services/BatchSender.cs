@@ -115,6 +115,8 @@ public sealed class BatchSender
             throw new IOException("Phone not ready.");
         }
 
+        try { TransferService.RequireTrusted(item); }
+        catch (Exception ex) { throw new PermanentSendException(ex.Message); }
         var meta = item.ToMetadata() ?? throw new PermanentSendException("Bad encrypted package.");
         if (MtpReady(t))
         {

@@ -44,9 +44,16 @@ public partial class MainWindow
             var stats = _ledger.GetProtectedTransferStats();
             TransferTotalText.Text = "All time: " + stats.AllTime.ToString("N0");
             TransferTodayText.Text = "Today: " + stats.Today.ToString("N0");
-            TransferPerFileText.Text = stats.PerFile.Count == 0
-                ? "No encrypted transfers yet."
-                : string.Join("   ", stats.PerFile.Take(8).Select(p => $"{p.Title} ×{p.Count}"));
+            var report = _ledger.GetDistributorReport();
+            TransferPerFileText.Text = report.Nakfa.ToString("N0") + " Nakfa owed";
+            if (DistributorStats != null)
+            {
+                DistributorStats.ItemsSource = report.Distributors.Select(d =>
+                    d.Name + "  ·  " + d.Total + " total  ·  " + d.Today + " today  ·  " + d.Nakfa + " Nakfa" +
+                    (d.Movies.Count == 0 ? "" : "\n    " + string.Join("\n    ", d.Movies.Take(6).Select(m => m.Title + "  ×" + m.Transfers + "  " + m.Nakfa + " Nakfa")))
+                ).ToList();
+            }
+            if (DebtText != null) DebtText.Text = report.Nakfa.ToString("N0") + " Nakfa";
         }
         catch (Exception ex)
         {
@@ -178,6 +185,9 @@ public partial class MainWindow
                 StageDir = staged.StageDir!,
                 StartedUtc = DateTime.UtcNow,
                 TokenPrice = item.TokenPrice,
+                DistributorCode = item.DistributorCode,
+                PriceTier = item.PriceTier,
+                MetaPath = item.MetaPath,
             });
             added++;
         }
@@ -372,6 +382,9 @@ public partial class MainWindow
                 Title = pending.Title,
                 IsEncrypted = true,
                 TokenPrice = pending.TokenPrice,
+                DistributorCode = pending.DistributorCode,
+                PriceTier = pending.PriceTier,
+                MetaPath = pending.MetaPath,
                 FilePath = pending.VideoId + ".shammvid",
             };
             var fp = Convert.FromHexString(pending.FingerprintHex);

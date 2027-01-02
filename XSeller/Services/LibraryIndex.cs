@@ -349,6 +349,7 @@ public sealed class LibraryIndex : IDisposable
         var json = File.ReadAllText(metaPath);
         var meta = JsonSerializer.Deserialize<VideoMetadata>(json);
         if (meta == null || string.IsNullOrWhiteSpace(meta.VideoId)) return null;
+        var seal = PackageSeal.InspectFile(metaPath, UiSettings.RefuseUnsignedPackages);
         var dir = Path.GetDirectoryName(metaPath)!;
         var vidPath = Path.Combine(dir, $"{meta.VideoId}.shammvid");
         var fi = new FileInfo(vidPath);
@@ -361,7 +362,10 @@ public sealed class LibraryIndex : IDisposable
             MetaPath = metaPath,
             IsEncrypted = true,
             Kind = MediaKind.Protected,
-            TokenPrice = meta.TokenPrice,
+            TokenPrice = seal.Ok ? seal.TokenPrice : meta.TokenPrice,
+            DistributorCode = seal.DistributorCode,
+            PriceTier = seal.PriceTier,
+            MetaError = seal.Ok ? null : seal.Error,
             IsVertical = meta.IsVertical,
             SizeBytes = fi.Length,
             ModifiedUtc = fi.LastWriteTimeUtc,

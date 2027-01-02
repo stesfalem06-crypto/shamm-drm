@@ -17,6 +17,9 @@ public class LibraryItem
     public bool IsFolder { get; set; }
     public MediaKind Kind { get; set; } = MediaKind.Other;
     public int TokenPrice { get; set; }
+    public string DistributorCode { get; set; } = "";
+    public int PriceTier { get; set; }
+    public string? MetaError { get; set; }
     public bool IsVertical { get; set; }
     public long SizeBytes { get; set; }
     public DateTime IndexedAtUtc { get; set; } = DateTime.UtcNow;
@@ -113,6 +116,8 @@ public class LibraryItem
             VideoId = Id,
             Title = Title,
             TokenPrice = TokenPrice,
+            DistributorCode = DistributorCode,
+            PriceTier = PriceTier,
             IsVertical = IsVertical,
             IvBase64 = IvBase64 ?? "",
             WrappedContentKeyForShopsBase64 = WrappedContentKeyForShopsBase64 ?? "",

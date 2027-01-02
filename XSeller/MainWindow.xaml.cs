@@ -98,7 +98,8 @@ public partial class MainWindow : Window
             RefreshRootsList();
             ApplyFilterFromSettings();
             RefreshDebt();
-            ApplyDashboard(_ui.DashboardOpen, persist: false);
+            // Collapsed on every launch. The shop opens it from the bottom Dashboard button.
+            ApplyDashboard(false, persist: false);
             RefreshTransferCounts();
             DropStaging.CleanupUnwatched(_pendingArrivals.Where(p => !p.Counted).Select(p => p.StageDir));
             if (_pendingArrivals.Any(p => !p.Counted)) EnsureArrivalPoller();

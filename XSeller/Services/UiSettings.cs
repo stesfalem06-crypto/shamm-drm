@@ -16,6 +16,8 @@ public sealed class UiSettings
 
     public int Version { get; set; } = CurrentVersion;
     public bool DashboardOpen { get; set; }
+    public bool RefuseUnsigned { get; set; }
+    public static bool RefuseUnsignedPackages { get; set; }
     public bool FiltersVisible { get; set; } = true;
     public bool StatusBarVisible { get; set; } = true;
     public bool PreviewVisible { get; set; }
@@ -45,6 +47,7 @@ public sealed class UiSettings
             loaded.Bookmarks ??= new List<ShopBookmark>();
             if (string.IsNullOrWhiteSpace(loaded.Filter)) loaded.Filter = "Everything";
             if (loaded.DashboardWidth < 240) loaded.DashboardWidth = 340;
+            RefuseUnsignedPackages = loaded.RefuseUnsigned;
             return loaded;
         }
         catch

@@ -33,6 +33,8 @@
     <Compile Include="..\XSeller\Services\UiSettings.cs" Link="UiSettings.cs" />
     <Compile Include="..\XSeller\Services\PackCollect.cs" Link="PackCollect.cs" />
     <Compile Include="..\XSeller\Services\TransferDedupe.cs" Link="TransferDedupe.cs" />
+    <Compile Include="..\XSeller\Services\PackageSeal.cs" Link="PackageSeal.cs" />
+    <Compile Include="..\XSeller\Services\DistributorBilling.cs" Link="DistributorBilling.cs" />
   </ItemGroup>
 
 </Project>

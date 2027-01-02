@@ -153,16 +153,19 @@
         <TextBlock x:Name="DeviceBanner" DockPanel.Dock="Bottom" TextWrapping="Wrap"
                    Foreground="#0078D4" FontSize="12" Margin="6,2" Visibility="Collapsed"/>
 
-        <Border x:Name="PhonePanel" DockPanel.Dock="Bottom" Background="#F7F7F7" BorderBrush="#D0D0D0" BorderThickness="0,1,0,0" Padding="6" Visibility="Collapsed" Height="248">
+        <Border x:Name="PhonePanel" DockPanel.Dock="Bottom" Background="#F7F7F7" BorderBrush="#D0D0D0" BorderThickness="0,1,0,0" Padding="6" Visibility="Collapsed" Height="300">
                 <DockPanel x:Name="PhoneDock" SizeChanged="PhoneDock_SizeChanged">
                     <DockPanel DockPanel.Dock="Top" Margin="0,0,0,4">
                         <TextBlock Text="Encrypted transfers" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,10,0"/>
                         <TextBlock x:Name="TransferTotalText" Text="All time: 0" FontSize="16" FontWeight="Bold" VerticalAlignment="Center" Margin="0,0,12,0"/>
                         <TextBlock x:Name="TransferTodayText" Text="Today: 0" FontSize="16" FontWeight="Bold" VerticalAlignment="Center" Margin="0,0,12,0"/>
-                        <TextBlock x:Name="TransferPerFileText" Text="No encrypted transfers yet." Foreground="#333" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                        <TextBlock x:Name="TransferPerFileText" Text="0 Nakfa owed" Foreground="#333" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
                         <TextBlock DockPanel.Dock="Right" HorizontalAlignment="Right" FontSize="12" Cursor="Hand" VerticalAlignment="Center"
                                    Foreground="#0078D4" Text="Refresh phones" MouseLeftButtonUp="RefreshPhones_Click"/>
                     </DockPanel>
+                    <ScrollViewer DockPanel.Dock="Top" MaxHeight="72" VerticalScrollBarVisibility="Auto" Margin="0,0,0,4">
+                        <ItemsControl x:Name="DistributorStats"/>
+                    </ScrollViewer>
                     <DockPanel DockPanel.Dock="Top" Margin="0,0,0,4">
                         <TextBlock x:Name="ShopNameText" Foreground="#555" VerticalAlignment="Center" Margin="0,0,12,0"/>
                         <TextBlock Text="Owed " Foreground="#555" VerticalAlignment="Center"/>
@@ -178,6 +181,8 @@
                                 <TextBlock x:Name="AdbStatusText" FontSize="10" TextWrapping="Wrap" Foreground="#555" Text="adb: starting…"/>
                                 <TextBlock x:Name="FeedbackStatusText" FontSize="11" Foreground="#555"
                                            Text="Ratings &amp; feedback: waiting for a phone." TextWrapping="Wrap"/>
+                                <CheckBox x:Name="RefuseUnsignedCheck" Content="Refuse unsigned old packages" FontSize="11"
+                                          Click="RefuseUnsigned_Click"/>
                             </StackPanel>
                         </Expander>
                     </DockPanel>

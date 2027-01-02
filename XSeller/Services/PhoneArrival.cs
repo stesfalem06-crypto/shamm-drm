@@ -28,6 +28,9 @@ public static class PhoneArrival
         public DateTime StartedUtc { get; set; }
         public bool Counted { get; set; }
         public int TokenPrice { get; set; }
+        public string DistributorCode { get; set; } = "";
+        public int PriceTier { get; set; }
+        public string? MetaPath { get; set; }
     }
 
     public static string StorePath => Path.Combine(FirstRunBootstrap.DocsRoot, "pending-arrivals.json");

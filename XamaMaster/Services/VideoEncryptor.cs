@@ -17,25 +17,33 @@ public class VideoEncryptor
     /// on-screen library list and the local catalog database.
     /// </summary>
     public VideoMetadata EncryptVideo(string sourcePath, string title, int tokenPrice, string outputDir, bool isVertical)
-        => EncryptFile(sourcePath, title, tokenPrice, outputDir, isVertical, contentType: null);
+        => EncryptFile(sourcePath, title, tokenPrice, outputDir, isVertical, contentType: null, distributorCode: "", priceTier: 0);
+
+    public VideoMetadata EncryptVideo(string sourcePath, string title, string distributorCode, int priceTier, string outputDir, bool isVertical)
+        => EncryptFile(sourcePath, title, priceTier, outputDir, isVertical, contentType: null, distributorCode, priceTier);
 
     /// <summary>
     /// PDF documents use exactly the same package and crypto as videos; only
     /// ContentType = "pdf" in the .shammmeta differs (and the poster is page 1).
     /// </summary>
     public VideoMetadata EncryptPdf(string sourcePath, string title, int tokenPrice, string outputDir)
-        => EncryptFile(sourcePath, title, tokenPrice, outputDir, isVertical: false, contentType: "pdf");
+        => EncryptFile(sourcePath, title, tokenPrice, outputDir, isVertical: false, contentType: "pdf", distributorCode: "", priceTier: 0);
+
+    public VideoMetadata EncryptPdf(string sourcePath, string title, string distributorCode, int priceTier, string outputDir)
+        => EncryptFile(sourcePath, title, priceTier, outputDir, isVertical: false, contentType: "pdf", distributorCode, priceTier);
 
     public static bool IsPdfPath(string path) =>
         string.Equals(Path.GetExtension(path), ".pdf", StringComparison.OrdinalIgnoreCase);
 
-    private VideoMetadata EncryptFile(string sourcePath, string title, int tokenPrice, string outputDir, bool isVertical, string? contentType)
+    private VideoMetadata EncryptFile(string sourcePath, string title, int tokenPrice, string outputDir, bool isVertical, string? contentType, string distributorCode, int priceTier)
     {
         var meta = new VideoMetadata
         {
             OriginalFileName = Path.GetFileName(sourcePath),
             Title = title,
             TokenPrice = tokenPrice,
+            DistributorCode = distributorCode,
+            PriceTier = priceTier,
             OriginalSizeBytes = new FileInfo(sourcePath).Length,
             IsVertical = isVertical,
             ContentType = contentType,
@@ -93,7 +101,8 @@ public class VideoEncryptor
         // 4. Content key has done its job for this run - wipe it from memory.
         NativeCrypto.shamm_wipe(contentKey, NativeCrypto.KeyLen);
 
-        // 5. Save metadata alongside the encrypted body.
+        // 5. Sign billing fields, then save metadata alongside the encrypted body.
+        if (priceTier > 0) PackageSeal.Sign(meta, PackageSeal.LoadPrivateKeyPem());
         var metaPath = Path.Combine(outputDir, $"{meta.VideoId}.shammmeta");
         File.WriteAllText(metaPath, JsonSerializer.Serialize(meta, new JsonSerializerOptions { WriteIndented = true }));
 

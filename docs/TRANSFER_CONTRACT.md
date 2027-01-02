@@ -1,7 +1,7 @@
-# X Seller transfer contract (0.5.4)
+# X Seller transfer contract (0.5.5)
 
 This is the contract between X Seller and X Player (Xama) for shop transfers.
-X Seller 0.5.4 writes packages that match this document. X Player should keep
+X Seller 0.5.5 writes packages that match this document. X Player should keep
 reading the formats below so phones that already have an older X Player still
 play packages sent the old way.
 

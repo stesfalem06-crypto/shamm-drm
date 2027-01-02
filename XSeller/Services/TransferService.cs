@@ -109,6 +109,8 @@ public class TransferService
                         Title = video.Title,
                         IsEncrypted = true,
                         TokenPrice = video.TokenPrice,
+                        DistributorCode = video.DistributorCode,
+                        PriceTier = video.PriceTier,
                         FilePath = shammvidPath,
                     },
                     ledgerSerial, ledgerModel, fingerprint);
@@ -118,6 +120,20 @@ public class TransferService
         {
             NativeCrypto.shamm_wipe(contentKey, NativeCrypto.KeyLen);
         }
+    }
+
+    public static void RequireTrusted(LibraryItem item)
+    {
+        if (!item.IsEncrypted) return;
+        if (!string.IsNullOrWhiteSpace(item.MetaError))
+            throw new InvalidOperationException(item.MetaError);
+        if (string.IsNullOrWhiteSpace(item.MetaPath) || !File.Exists(item.MetaPath)) return;
+        var seal = PackageSeal.InspectFile(item.MetaPath, UiSettings.RefuseUnsignedPackages);
+        if (!seal.Ok) throw new InvalidOperationException(seal.Error ?? "This package was changed after encryption. X Seller will not send or bill it.");
+        item.DistributorCode = seal.DistributorCode;
+        item.PriceTier = seal.PriceTier;
+        item.TokenPrice = seal.TokenPrice;
+        item.MetaError = null;
     }
 
     public bool AlreadyCounted(string videoId, string fingerprintHex) =>
@@ -200,6 +216,7 @@ public class TransferService
     /// </summary>
     public List<string> WriteBoundPackage(LibraryItem item, byte[] fingerprint, string destFolder, string ledgerModel)
     {
+        RequireTrusted(item);
         var video = item.ToMetadata() ?? throw new InvalidOperationException("Bad encrypted package.");
         if (!File.Exists(item.FilePath))
             throw new FileNotFoundException("Encrypted file missing", item.FilePath);
@@ -275,7 +292,18 @@ public class TransferService
         var videoId = item.Id;
         var title = item.Title;
         var price = item.TokenPrice;
-        if (item.ToMetadata() is { } video)
+        if (!string.IsNullOrWhiteSpace(item.MetaPath))
+        {
+            var seal = PackageSeal.InspectFile(item.MetaPath, UiSettings.RefuseUnsignedPackages);
+            if (!seal.Ok) throw new InvalidOperationException(seal.Error ?? "This package was changed after encryption. X Seller will not send or bill it.");
+            videoId = seal.VideoId;
+            title = string.IsNullOrWhiteSpace(seal.Title) ? title : seal.Title;
+            price = seal.TokenPrice;
+            item.DistributorCode = seal.DistributorCode;
+            item.PriceTier = seal.PriceTier;
+            item.TokenPrice = seal.TokenPrice;
+        }
+        else if (item.ToMetadata() is { } video)
         {
             videoId = video.VideoId;
             title = video.Title;
@@ -302,6 +330,8 @@ public class TransferService
                 Kind = pass == null ? "protected" : "pass-use",
                 Category = "protected",
                 FingerprintHex = targetHex,
+                DistributorCode = string.IsNullOrWhiteSpace(item.DistributorCode) ? PackageSeal.UnassignedCode : item.DistributorCode,
+                PriceTier = item.PriceTier,
             });
         }
     }

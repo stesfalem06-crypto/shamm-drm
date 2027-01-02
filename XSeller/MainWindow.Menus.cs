@@ -118,7 +118,11 @@ public partial class MainWindow
         DashboardToggle.Content = open ? "Hide Dashboard" : "Dashboard";
         PhonePanel.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
         DashboardSplitter.Visibility = PhonePanel.Visibility;
-        if (open) RefreshTransferCounts();
+        if (open)
+        {
+            if (RefuseUnsignedCheck != null) RefuseUnsignedCheck.IsChecked = _ui.RefuseUnsigned;
+            RefreshTransferCounts();
+        }
         if (persist) PersistUiSettings();
     }
 
@@ -199,6 +203,16 @@ public partial class MainWindow
     }
 
     private void DashboardToggle_Click(object sender, RoutedEventArgs e) => ApplyDashboard(!_dashboardOpen, persist: true);
+
+    private void RefuseUnsigned_Click(object sender, RoutedEventArgs e)
+    {
+        _ui.RefuseUnsigned = RefuseUnsignedCheck.IsChecked == true;
+        UiSettings.RefuseUnsignedPackages = _ui.RefuseUnsigned;
+        _ui.Save();
+        StatusText.Text = _ui.RefuseUnsigned
+            ? "Unsigned old packages will be refused."
+            : "Unsigned old packages stay sendable under Unassigned.";
+    }
     private void ViewDashboard_Click(object sender, RoutedEventArgs e) => ApplyDashboard(ViewDashboardMenu.IsChecked, persist: true);
 
     private void ViewFilters_Click(object sender, RoutedEventArgs e)

@@ -11,7 +11,7 @@
     <ApplicationIcon>Assets\xamamaster.ico</ApplicationIcon>
     <Product>Shamm Master</Product>
     <Company>Shamm</Company>
-    <Version>0.5.1</Version>
+    <Version>0.5.2</Version>
 
     <SelfContained>true</SelfContained>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
@@ -33,6 +33,7 @@
       <ExcludeFromSingleFile>true</ExcludeFromSingleFile>
     </None>
     <Resource Include="Assets\xamamaster.ico" Condition="Exists('Assets\xamamaster.ico')" />
+    <None Include="keys\DEV-PLACEHOLDER-meta-signing.pem" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 
   <Target Name="PublishX86" AfterTargets="Publish"

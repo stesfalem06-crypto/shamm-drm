@@ -75,6 +75,8 @@ public class LedgerDatabase
         Add("PrevHash", "TEXT");
         Add("RowHash", "TEXT");
         Add("FingerprintHex", "TEXT NOT NULL DEFAULT ''");
+        Add("DistributorCode", "TEXT NOT NULL DEFAULT ''");
+        Add("PriceTier", "INTEGER NOT NULL DEFAULT 0");
         TransferDedupe.Ensure(conn);
         var idx = conn.CreateCommand();
         idx.CommandText = """
@@ -84,8 +86,9 @@ public class LedgerDatabase
             -- file directly is still detectable via the hash chain (see LedgerChain).
             CREATE TRIGGER IF NOT EXISTS ledger_no_delete BEFORE DELETE ON ledger
               BEGIN SELECT RAISE(ABORT, 'ledger is append-only'); END;
-            CREATE TRIGGER IF NOT EXISTS ledger_no_edit BEFORE UPDATE OF
-              VideoId, VideoTitle, DeviceSerial, DeviceModel, TokenPrice, SentAtUtc, UserId, UserName, ShopId, Kind, Category
+            DROP TRIGGER IF EXISTS ledger_no_edit;
+            CREATE TRIGGER ledger_no_edit BEFORE UPDATE OF
+              VideoId, VideoTitle, DeviceSerial, DeviceModel, TokenPrice, SentAtUtc, UserId, UserName, ShopId, Kind, Category, FingerprintHex, DistributorCode, PriceTier
               ON ledger BEGIN SELECT RAISE(ABORT, 'ledger is append-only'); END;
             """;
         idx.ExecuteNonQuery();
@@ -153,8 +156,8 @@ public class LedgerDatabase
         var cmd = conn.CreateCommand();
         cmd.CommandText = """
             INSERT INTO ledger (VideoId, VideoTitle, DeviceSerial, DeviceModel, TokenPrice, SentAtUtc, Settled,
-                                UserId, UserName, ShopId, Kind, Category, FingerprintHex)
-            VALUES ($vid, $title, $serial, $model, $price, $sent, 0, $uid, $uname, $shop, $kind, $cat, $fp);
+                                UserId, UserName, ShopId, Kind, Category, FingerprintHex, DistributorCode, PriceTier)
+            VALUES ($vid, $title, $serial, $model, $price, $sent, 0, $uid, $uname, $shop, $kind, $cat, $fp, $dist, $tier);
             """;
         cmd.Parameters.AddWithValue("$uid", entry.UserId);
         cmd.Parameters.AddWithValue("$uname", entry.UserName);
@@ -168,6 +171,8 @@ public class LedgerDatabase
         cmd.Parameters.AddWithValue("$price", entry.TokenPrice);
         cmd.Parameters.AddWithValue("$sent", entry.SentAtUtc.ToString("O"));
         cmd.Parameters.AddWithValue("$fp", entry.FingerprintHex ?? "");
+        cmd.Parameters.AddWithValue("$dist", entry.DistributorCode ?? "");
+        cmd.Parameters.AddWithValue("$tier", entry.PriceTier);
         cmd.ExecuteNonQuery();
         LedgerChain.SealLast(conn);
         tx.Commit();
@@ -215,8 +220,8 @@ public class LedgerDatabase
         cmd.Transaction = tx;
         cmd.CommandText = """
             INSERT INTO ledger (VideoId, VideoTitle, DeviceSerial, DeviceModel, TokenPrice, SentAtUtc, Settled,
-                                UserId, UserName, ShopId, Kind, Category, FingerprintHex)
-            VALUES ($vid, $title, $serial, $model, $price, $sent, 0, $uid, $uname, $shop, $kind, $cat, $fp);
+                                UserId, UserName, ShopId, Kind, Category, FingerprintHex, DistributorCode, PriceTier)
+            VALUES ($vid, $title, $serial, $model, $price, $sent, 0, $uid, $uname, $shop, $kind, $cat, $fp, $dist, $tier);
             """;
         cmd.Parameters.AddWithValue("$uid", entry.UserId);
         cmd.Parameters.AddWithValue("$uname", entry.UserName);
@@ -230,6 +235,8 @@ public class LedgerDatabase
         cmd.Parameters.AddWithValue("$price", entry.TokenPrice);
         cmd.Parameters.AddWithValue("$sent", entry.SentAtUtc.ToString("O"));
         cmd.Parameters.AddWithValue("$fp", fp);
+        cmd.Parameters.AddWithValue("$dist", entry.DistributorCode ?? "");
+        cmd.Parameters.AddWithValue("$tier", entry.PriceTier);
         cmd.ExecuteNonQuery();
         LedgerChain.SealLast(conn);
         tx.Commit();
@@ -309,6 +316,26 @@ public class LedgerDatabase
     }
 
     public sealed record ProtectedTransferStats(int AllTime, int Today, List<(string Title, string VideoId, int Count)> PerFile);
+
+    public DistributorBilling.Report GetDistributorReport()
+    {
+        var sales = new List<DistributorBilling.Sale>();
+        using var conn = new SqliteConnection(_connString);
+        conn.Open();
+        var cmd = conn.CreateCommand();
+        cmd.CommandText = "SELECT VideoId, VideoTitle, DistributorCode, TokenPrice, SentAtUtc, Kind FROM ledger;";
+        using var reader = cmd.ExecuteReader();
+        while (reader.Read())
+        {
+            var sent = DateTime.Parse(reader.GetString(4), null, System.Globalization.DateTimeStyles.RoundtripKind).ToLocalTime();
+            sales.Add(new DistributorBilling.Sale(
+                reader.GetString(0), reader.GetString(1),
+                reader.IsDBNull(2) ? "" : reader.GetString(2),
+                reader.GetInt32(3), sent,
+                reader.IsDBNull(5) ? "protected" : reader.GetString(5)));
+        }
+        return DistributorBilling.Summarize(sales, DateTime.Today);
+    }
 
     /// <summary>Successful encrypted (.shammvid) transfers already stored in the ledger.</summary>
     public ProtectedTransferStats GetProtectedTransferStats()
